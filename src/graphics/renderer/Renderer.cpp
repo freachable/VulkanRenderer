@@ -14,12 +14,7 @@
 
 namespace
 {
-	GraphicsPipeline createGraphicsPipeline(
-		VulkanContext const& context, 
-		vk::DescriptorSetLayout descriptorSetLayout,
-	    vk::Format colorFormat, 
-		vk::Format depthFormat
-	)
+	Pipeline createPipeline(VulkanContext const& context, vk::DescriptorSetLayout descriptorSetLayout, RenderTargetFormats targets)
 	{
 		Shader shader(context, AssetPaths::getShader("shader"),
 		{
@@ -27,16 +22,14 @@ namespace
 			{ vk::ShaderStageFlagBits::eFragment, "fragMain" }
 		});
 
-		auto const vertexBinding    = getVertexBindingDescription();
-		auto const vertexAttributes = getVertexAttributeDescriptions();
-
-		return GraphicsPipeline(context, shader, GraphicsPipelineConfig
+		return Pipeline::graphics(context, shader,
 		{
-			.colorFormat          = colorFormat,
-			.depthFormat          = depthFormat,
+			.targets              = targets,
 			.descriptorSetLayouts = { &descriptorSetLayout, 1 },
-			.vertexBindings       = { &vertexBinding, 1 },
-			.vertexAttributes     = vertexAttributes
+			.vertexInput          = meshVertexInput,
+			.depth                = DepthMode::TestAndWrite,
+			.blend                = BlendMode::Opaque,
+			.cull                 = CullMode::Back
 		});
 	}
 
@@ -86,7 +79,7 @@ namespace
 Renderer::Renderer(VulkanContext const& context, RenderContext const& renderContext)
 	: depthBuffer(context, renderContext.getSwapchain().getExtent())
 	, descriptorSetLayout(FrameResources::createDescriptorSetLayout(context))
-	, graphicsPipeline(createGraphicsPipeline(context, *descriptorSetLayout, renderContext.getSwapchain().getSurfaceFormat().format, depthBuffer.getFormat()))
+	, pipeline(createPipeline(context, *descriptorSetLayout, { renderContext.getSwapchain().getSurfaceFormat().format, depthBuffer.getFormat() }))
 	, mesh(context, loadObj(AssetPaths::getMesh("viking_room.obj")))
 	, texture(context, loadImage(AssetPaths::getTexture("viking_room.png")))
 	, textureSampler(createTextureSampler(context))
@@ -159,14 +152,14 @@ void Renderer::draw(Frame const& frame, Camera const& camera)
 
 	commandBuffer.beginRendering(renderingInfo);
 
-	commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, *graphicsPipeline.getHandle());
+	pipeline.bind(commandBuffer);
 
 	mesh.bind(commandBuffer);
 
 	commandBuffer.setViewport(0, vk::Viewport(0.0f, static_cast<float>(frame.extent.height), static_cast<float>(frame.extent.width), -static_cast<float>(frame.extent.height), 0.0f, 1.0f));
 	commandBuffer.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), frame.extent));
 
-	commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, graphicsPipeline.getLayout(), 0, *frameResources.descriptorSet, nullptr);
+	pipeline.bindDescriptorSets(commandBuffer, { &*frameResources.descriptorSet, 1 });
 	mesh.draw(commandBuffer);
 
 	commandBuffer.endRendering();
