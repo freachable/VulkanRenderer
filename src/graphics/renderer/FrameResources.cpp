@@ -1,41 +1,21 @@
 #include "FrameResources.hpp"
 
-#include <array>
 #include <utility>
-#include <vector>
 
 namespace
 {
-	constexpr uint32_t uniformBufferBinding = 0;
-	constexpr uint32_t textureBinding       = 1;
-
-	std::array<vk::DescriptorSetLayoutBinding, 2> getBindings()
+	constexpr vk::DescriptorSetLayoutBinding uniformBufferBinding
 	{
-		return
-		{
-			{
-				{
-					.binding         = uniformBufferBinding,
-					.descriptorType  = vk::DescriptorType::eUniformBuffer,
-					.descriptorCount = 1,
-					.stageFlags      = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment
-				},
-				{
-					.binding         = textureBinding,
-					.descriptorType  = vk::DescriptorType::eCombinedImageSampler,
-					.descriptorCount = 1,
-					.stageFlags      = vk::ShaderStageFlagBits::eFragment
-				}
-			}
-		};
-	}
+		.binding         = 0,
+		.descriptorType  = vk::DescriptorType::eUniformBuffer,
+		.descriptorCount = 1,
+		.stageFlags      = vk::ShaderStageFlagBits::eAll
+	};
 
 	vk::raii::DescriptorSet allocateDescriptorSet(VulkanContext const& context,
 	                                              vk::raii::DescriptorPool const& descriptorPool,
 	                                              vk::raii::DescriptorSetLayout const& descriptorSetLayout,
-	                                              Buffer const& uniformBuffer,
-	                                              vk::raii::ImageView const& textureView,
-	                                              vk::raii::Sampler const& textureSampler)
+	                                              Buffer const& uniformBuffer)
 	{
 		vk::DescriptorSetAllocateInfo allocInfo
 		{
@@ -50,51 +30,30 @@ namespace
 		{
 			.buffer = uniformBuffer.getHandle(),
 			.offset = 0,
-			.range = sizeof(UniformBufferObject)
+			.range = sizeof(FrameUniforms)
 		};
 
-		vk::DescriptorImageInfo imageInfo
+		vk::WriteDescriptorSet descriptorWrite
 		{
-			.sampler = textureSampler,
-			.imageView = textureView,
-			.imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal
+			.dstSet = descriptorSet,
+			.dstBinding = uniformBufferBinding.binding,
+			.dstArrayElement = 0,
+			.descriptorCount = 1,
+			.descriptorType = uniformBufferBinding.descriptorType,
+			.pBufferInfo = &bufferInfo
 		};
 
-		std::array<vk::WriteDescriptorSet, 2> descriptorWrites
-		{
-			{
-				{
-					.dstSet = descriptorSet,
-					.dstBinding = uniformBufferBinding,
-					.dstArrayElement = 0,
-					.descriptorCount = 1,
-					.descriptorType = vk::DescriptorType::eUniformBuffer,
-					.pBufferInfo = &bufferInfo
-				},
-				{
-					.dstSet = descriptorSet,
-					.dstBinding = textureBinding,
-					.dstArrayElement = 0,
-					.descriptorCount = 1,
-					.descriptorType = vk::DescriptorType::eCombinedImageSampler,
-					.pImageInfo = &imageInfo
-				}
-			}
-		};
-
-		context.getDevice().updateDescriptorSets(descriptorWrites, {});
+		context.getDevice().updateDescriptorSets(descriptorWrite, {});
 		return descriptorSet;
 	}
 }
 
 vk::raii::DescriptorSetLayout FrameResources::createDescriptorSetLayout(VulkanContext const& context)
 {
-	auto const bindings = getBindings();
-
 	vk::DescriptorSetLayoutCreateInfo layoutInfo
 	{
-		.bindingCount = static_cast<uint32_t>(bindings.size()),
-		.pBindings = bindings.data()
+		.bindingCount = 1,
+		.pBindings = &uniformBufferBinding
 	};
 
 	return vk::raii::DescriptorSetLayout(context.getDevice(), layoutInfo);
@@ -102,19 +61,18 @@ vk::raii::DescriptorSetLayout FrameResources::createDescriptorSetLayout(VulkanCo
 
 vk::raii::DescriptorPool FrameResources::createDescriptorPool(VulkanContext const& context, uint32_t frameCount)
 {
-	// One set per frame, each holding every binding once.
-	std::vector<vk::DescriptorPoolSize> poolSizes;
-	for (vk::DescriptorSetLayoutBinding const& binding : getBindings())
+	vk::DescriptorPoolSize poolSize
 	{
-		poolSizes.push_back({ .type = binding.descriptorType, .descriptorCount = binding.descriptorCount * frameCount });
-	}
+		.type = uniformBufferBinding.descriptorType,
+		.descriptorCount = frameCount
+	};
 
 	vk::DescriptorPoolCreateInfo poolInfo
 	{
 		.flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
 		.maxSets = frameCount,
-		.poolSizeCount = static_cast<uint32_t>(poolSizes.size()),
-		.pPoolSizes = poolSizes.data()
+		.poolSizeCount = 1,
+		.pPoolSizes = &poolSize
 	};
 
 	return vk::raii::DescriptorPool(context.getDevice(), poolInfo);
@@ -122,10 +80,8 @@ vk::raii::DescriptorPool FrameResources::createDescriptorPool(VulkanContext cons
 
 FrameResources::FrameResources(VulkanContext const& context,
                                vk::raii::DescriptorPool const& descriptorPool,
-                               vk::raii::DescriptorSetLayout const& descriptorSetLayout,
-                               vk::raii::ImageView const& textureView,
-                               vk::raii::Sampler const& textureSampler)
-	: uniformBuffer(Buffer::forUniform(context, sizeof(UniformBufferObject)))
-	, descriptorSet(allocateDescriptorSet(context, descriptorPool, descriptorSetLayout, uniformBuffer, textureView, textureSampler))
+                               vk::raii::DescriptorSetLayout const& descriptorSetLayout)
+	: uniformBuffer(Buffer::forUniform(context, sizeof(FrameUniforms)))
+	, descriptorSet(allocateDescriptorSet(context, descriptorPool, descriptorSetLayout, uniformBuffer))
 {
 }

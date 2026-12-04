@@ -35,8 +35,9 @@ private:
 	// Declared before pipeline: the pipeline is created with its format.
 	DepthBuffer depthBuffer;
 
-	// Declared before pipeline: the pipeline layout is created from it.
-	vk::raii::DescriptorSetLayout descriptorSetLayout;
+	// Declared before pipeline: the pipeline layout is created from them.
+	vk::raii::DescriptorSetLayout frameSetLayout;   // set 0
+	vk::raii::DescriptorSetLayout textureSetLayout; // set 1
 
 	Pipeline pipeline;
 
@@ -46,9 +47,12 @@ private:
 	// Shared by all textures; it only says how they are sampled.
 	vk::raii::Sampler textureSampler;
 
-	vk::raii::DescriptorPool descriptorPool;
+	// Declared before the sets, so they are destroyed before their pools.
+	vk::raii::DescriptorPool textureDescriptorPool;
+	vk::raii::DescriptorPool frameDescriptorPool;
+
+	vk::raii::DescriptorSet textureSet;
 
 	// One per frame in flight, indexed by Frame::frameIndex.
-	// Declared after descriptorPool, so it is destroyed before it.
 	std::vector<FrameResources> frames;
 };

@@ -7,14 +7,18 @@
 #include "graphics/gpu/VertexLayout.hpp"
 #include "graphics/vulkan/Barriers.hpp"
 
+#include <array>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace
 {
-	Pipeline createPipeline(VulkanContext const& context, vk::DescriptorSetLayout descriptorSetLayout, RenderTargetFormats targets)
+	glm::vec3 const sunDirection = glm::normalize(glm::vec3(0.3f, 0.4f, 1.0f));
+
+	Pipeline createPipeline(VulkanContext const& context, vk::DescriptorSetLayout frameSetLayout, vk::DescriptorSetLayout textureSetLayout, RenderTargetFormats targets)
 	{
 		Shader shader(context, AssetPaths::getShader("shader"),
 		{
@@ -22,10 +26,12 @@ namespace
 			{ vk::ShaderStageFlagBits::eFragment, "fragMain" }
 		});
 
+		std::array const setLayouts{ frameSetLayout, textureSetLayout };
+
 		return Pipeline::graphics(context, shader,
 		{
 			.targets              = targets,
-			.descriptorSetLayouts = { &descriptorSetLayout, 1 },
+			.descriptorSetLayouts = setLayouts,
 			.vertexInput          = meshVertexInput,
 			.depth                = DepthMode::TestAndWrite,
 			.blend                = BlendMode::Opaque,
@@ -55,13 +61,86 @@ namespace
 		return vk::raii::Sampler(context.getDevice(), samplerInfo);
 	}
 
+	constexpr vk::DescriptorSetLayoutBinding textureBinding
+	{
+		.binding         = 0,
+		.descriptorType  = vk::DescriptorType::eCombinedImageSampler,
+		.descriptorCount = 1,
+		.stageFlags      = vk::ShaderStageFlagBits::eFragment
+	};
+
+	vk::raii::DescriptorSetLayout createTextureSetLayout(VulkanContext const& context)
+	{
+		vk::DescriptorSetLayoutCreateInfo layoutInfo
+		{
+			.bindingCount = 1,
+			.pBindings    = &textureBinding
+		};
+
+		return vk::raii::DescriptorSetLayout(context.getDevice(), layoutInfo);
+	}
+
+	vk::raii::DescriptorPool createTextureDescriptorPool(VulkanContext const& context)
+	{
+		vk::DescriptorPoolSize poolSize
+		{
+			.type            = textureBinding.descriptorType,
+			.descriptorCount = 1
+		};
+
+		vk::DescriptorPoolCreateInfo poolInfo
+		{
+			.flags         = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
+			.maxSets       = 1,
+			.poolSizeCount = 1,
+			.pPoolSizes    = &poolSize
+		};
+
+		return vk::raii::DescriptorPool(context.getDevice(), poolInfo);
+	}
+
+	vk::raii::DescriptorSet createTextureSet(
+		VulkanContext const& context,
+		vk::raii::DescriptorPool const& descriptorPool,
+		vk::raii::DescriptorSetLayout const& descriptorSetLayout,
+		Texture const& texture,
+		vk::raii::Sampler const& textureSampler
+	)
+	{
+		vk::DescriptorSetAllocateInfo allocInfo
+		{
+			.descriptorPool     = descriptorPool,
+			.descriptorSetCount = 1,
+			.pSetLayouts        = &*descriptorSetLayout
+		};
+
+		vk::raii::DescriptorSet textureSet = std::move(context.getDevice().allocateDescriptorSets(allocInfo).front());
+
+		vk::DescriptorImageInfo imageInfo
+		{
+			.sampler     = textureSampler,
+			.imageView   = texture.getImage().getView(),
+			.imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal
+		};
+
+		vk::WriteDescriptorSet descriptorWrite
+		{
+			.dstSet          = textureSet,
+			.dstBinding      = textureBinding.binding,
+			.descriptorCount = 1,
+			.descriptorType  = textureBinding.descriptorType,
+			.pImageInfo      = &imageInfo
+		};
+
+		context.getDevice().updateDescriptorSets(descriptorWrite, {});
+		return textureSet;
+	}
+
 	std::vector<FrameResources> createFrames(
 		VulkanContext const& context,
-	    vk::raii::DescriptorPool const& descriptorPool,
-	    vk::raii::DescriptorSetLayout const& descriptorSetLayout,
-	    uint32_t framesInFlight,
-	    Texture const& texture,
-	    vk::raii::Sampler const& textureSampler
+		vk::raii::DescriptorPool const& descriptorPool,
+		vk::raii::DescriptorSetLayout const& descriptorSetLayout,
+		uint32_t framesInFlight
 	)
 	{
 		std::vector<FrameResources> frames;
@@ -69,7 +148,7 @@ namespace
 
 		for (uint32_t i = 0; i < framesInFlight; i++)
 		{
-			frames.emplace_back(context, descriptorPool, descriptorSetLayout, texture.getImage().getView(), textureSampler);
+			frames.emplace_back(context, descriptorPool, descriptorSetLayout);
 		}
 
 		return frames;
@@ -78,13 +157,16 @@ namespace
 
 Renderer::Renderer(VulkanContext const& context, RenderContext const& renderContext)
 	: depthBuffer(context, renderContext.getSwapchain().getExtent())
-	, descriptorSetLayout(FrameResources::createDescriptorSetLayout(context))
-	, pipeline(createPipeline(context, *descriptorSetLayout, { renderContext.getSwapchain().getSurfaceFormat().format, depthBuffer.getFormat() }))
+	, frameSetLayout(FrameResources::createDescriptorSetLayout(context))
+	, textureSetLayout(createTextureSetLayout(context))
+	, pipeline(createPipeline(context, *frameSetLayout, *textureSetLayout, { renderContext.getSwapchain().getSurfaceFormat().format, depthBuffer.getFormat() }))
 	, mesh(context, loadObj(AssetPaths::getMesh("viking_room.obj")))
 	, texture(context, loadImage(AssetPaths::getTexture("viking_room.png")))
 	, textureSampler(createTextureSampler(context))
-	, descriptorPool(FrameResources::createDescriptorPool(context, renderContext.getFramesInFlight()))
-	, frames(createFrames(context, descriptorPool, descriptorSetLayout, renderContext.getFramesInFlight(), texture, textureSampler))
+	, textureDescriptorPool(createTextureDescriptorPool(context))
+	, frameDescriptorPool(FrameResources::createDescriptorPool(context, renderContext.getFramesInFlight()))
+	, textureSet(createTextureSet(context, textureDescriptorPool, textureSetLayout, texture, textureSampler))
+	, frames(createFrames(context, frameDescriptorPool, frameSetLayout, renderContext.getFramesInFlight()))
 {
 }
 
@@ -159,7 +241,8 @@ void Renderer::draw(Frame const& frame, Camera const& camera)
 	commandBuffer.setViewport(0, vk::Viewport(0.0f, static_cast<float>(frame.extent.height), static_cast<float>(frame.extent.width), -static_cast<float>(frame.extent.height), 0.0f, 1.0f));
 	commandBuffer.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), frame.extent));
 
-	pipeline.bindDescriptorSets(commandBuffer, { &*frameResources.descriptorSet, 1 });
+	std::array const descriptorSets{ *frameResources.descriptorSet, *textureSet };
+	pipeline.bindDescriptorSets(commandBuffer, descriptorSets);
 	mesh.draw(commandBuffer);
 
 	commandBuffer.endRendering();
@@ -170,13 +253,19 @@ void Renderer::updateUniformBuffer(FrameResources& frameResources, vk::Extent2D 
 	float const width  = static_cast<float>(extent.width);
 	float const height = static_cast<float>(extent.height);
 
-	UniformBufferObject ubo{};
-	ubo.model     = glm::mat4(1.0f);
-	ubo.view      = camera.getView();
-	ubo.proj      = camera.getProjection(width / height);
-	ubo.cameraPos = camera.getPosition();
-	// Focal length in pixels: the perspective matrix holds 1 / tan(fov / 2) on its diagonal.
-	ubo.viewportParams = { width, height, ubo.proj[0][0] * width * 0.5f, ubo.proj[1][1] * height * 0.5f };
+	glm::mat4 const view = camera.getView();
+	glm::mat4 const proj = camera.getProjection(width / height);
 
-	std::memcpy(frameResources.uniformBuffer.getMapped(), &ubo, sizeof(ubo));
+	FrameUniforms const uniforms
+	{
+		.view         = view,
+		.proj         = proj,
+		.viewProj     = proj * view,
+		.cameraPos    = glm::vec4(camera.getPosition(), 1.0f),
+		// Focal length in pixels: the perspective matrix holds 1 / tan(fov / 2) on its diagonal.
+		.viewport     = { width, height, proj[0][0] * width * 0.5f, proj[1][1] * height * 0.5f },
+		.sunDirection = glm::vec4(sunDirection, 0.0f)
+	};
+
+	std::memcpy(frameResources.uniformBuffer.getMapped(), &uniforms, sizeof(uniforms));
 }
