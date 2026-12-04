@@ -114,7 +114,7 @@ add_executable(${PROJECT_NAME}
   src/graphics/gpu/DepthBuffer.cpp
   src/graphics/gpu/Mesh.cpp
   src/graphics/gpu/Shader.cpp
-  src/graphics/gpu/GraphicsPipeline.cpp
+  src/graphics/gpu/Pipeline.cpp
 
   src/graphics/renderer/Renderer.cpp
   src/graphics/renderer/FrameResources.cpp

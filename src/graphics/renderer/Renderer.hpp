@@ -1,8 +1,8 @@
 #pragma once
 
 #include "graphics/gpu/DepthBuffer.hpp"
-#include "graphics/gpu/GraphicsPipeline.hpp"
 #include "graphics/gpu/Mesh.hpp"
+#include "graphics/gpu/Pipeline.hpp"
 #include "graphics/gpu/Texture.hpp"
 #include "graphics/renderer/FrameResources.hpp"
 #include "graphics/vulkan/RenderContext.hpp"
@@ -32,13 +32,13 @@ public:
 private:
 	void updateUniformBuffer(FrameResources& frameResources, vk::Extent2D extent, Camera const& camera);
 
-	// Declared before graphicsPipeline: the pipeline is created with its format.
+	// Declared before pipeline: the pipeline is created with its format.
 	DepthBuffer depthBuffer;
 
-	// Declared before graphicsPipeline: the pipeline layout is created from it.
+	// Declared before pipeline: the pipeline layout is created from it.
 	vk::raii::DescriptorSetLayout descriptorSetLayout;
 
-	GraphicsPipeline graphicsPipeline;
+	Pipeline pipeline;
 
 	Mesh    mesh;
 	Texture texture;
