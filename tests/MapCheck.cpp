@@ -1,12 +1,13 @@
-// p1_006, p1_007, p1_008: checks the map loader, the terrain mesh and the building mesh on the CPU,
+// p1_005 to p1_008: checks the map loader, the terrain mesh, the building mesh and loadMapScene on the CPU,
 // without a window or GPU. Run: MapCheck [map directory] [--obj out.obj]  (default: assets/maps/sample)
 // --obj also writes terrain and CPU-extruded buildings as an OBJ file for Blender or MeshLab.
 // Exit code 0 when all checks pass.
 
-#include "map/BuildingMesh.hpp"
-#include "map/MapData.hpp"
-#include "map/MapMesh.hpp"
-#include "map/TerrainMesh.hpp"
+#include "map/MapScene.hpp"
+#include "map/data/MapLoader.hpp"
+#include "map/export/ObjExport.hpp"
+#include "map/mesh/BuildingExtrusion.hpp"
+#include "map/mesh/MeshConversion.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -236,6 +237,12 @@ int main(int argc, char** argv)
 		checkMapMesh(terrain, "terrain");
 		checkMapMesh(buildings, "extruded building");
 		std::printf("extruded:  %zu building triangles\n", buildings.indices.size() / 3);
+
+		// p1_005: the entry point gives the same meshes, in P4's MeshData format.
+		MapScene const scene = loadMapScene(directory);
+		check(scene.terrainMeshData.indices == scene.terrain.indices, "loadMapScene: terrain MeshData keeps the chunk index order");
+		check(scene.terrainMeshData.vertices.size() == terrain.vertices.size(), "loadMapScene: terrain MeshData has all vertices");
+		check(scene.buildingMeshData.indices == buildings.indices, "loadMapScene: building MeshData has all extruded triangles");
 
 		if (!objPath.empty())
 		{

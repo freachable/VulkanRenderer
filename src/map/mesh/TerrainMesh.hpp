@@ -1,7 +1,7 @@
 #pragma once
 
 #include "graphics/vulkan/Vulkan.hpp"
-#include "map/MapData.hpp"
+#include "map/data/MapData.hpp"
 
 #include <array>
 #include <cstddef>

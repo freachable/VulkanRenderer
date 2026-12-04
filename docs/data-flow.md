@@ -37,6 +37,7 @@ flowchart TD
     PLY[("assets/splats/*.ply<br/>same as the 3DGS scene")]
 
     subgraph CPU["3-5. Load and build (C++, CPU, once at start)"]
+        SCENE["P1: loadMapScene() (map/MapScene.hpp)<br/>entry point, runs the P1 steps below in order"]
         LOAD["P1: loadMapData()"]
         MD[/"MapData<br/>size vec2 m, HeightField {width, height, float[] m},<br/>BuildingData[] {footprint vec2[], triangles u32[], height, color linear RGB},<br/>FoliageArea[] {type, polygon vec2[], bounds}, albedoPath"/]
         TER["P1: buildTerrainMesh()"]
@@ -60,7 +61,7 @@ flowchart TD
     subgraph FRAME["6. Every frame"]
         CAM["P4: Camera"]
         FU[/"FrameUniforms (UBO, set 0)<br/>model, view, proj mat4, cameraPos vec3,<br/>viewportParams vec4 (width, height, focal x, focal y)"/]
-        CULL["P1: frustum culling (CPU, Frustum.hpp)"]
+        CULL["P1: frustum culling (CPU, culling/Frustum.hpp)"]
         VIS[/"visible draws<br/>TerrainChunk / BuildingDraw ranges"/]
         PROJ["P2: project.slang (compute)"]
         PS[/"ProjectedSplat2D[] SSBO (64 B each)<br/>ndcCenterDepth, axes (3-sigma), conicOpacity, color<br/>+ DrawIndirectCommand {6, visible count, 0, 0}<br/>+ depth keys u32[]"/]
@@ -79,6 +80,7 @@ flowchart TD
     EXP --> MJ & HM & AL & BJ & FJ
     GS --> PLY
 
+    SCENE -.-> LOAD
     MJ & HM & AL & BJ & FJ --> LOAD
     LOAD --> MD
     MD --> TER --> TM
@@ -169,15 +171,19 @@ P3 (`foliage.json` to place foliage splats), P4 (`map.size` for the camera range
 
 ## Stage 3: load and build on the CPU (P1, C++)
 
+Teammates call one function, `loadMapScene()` in `src/map/MapScene.hpp`. It runs the steps below and
+returns `MapScene { data, terrain, buildings, terrainMeshData, buildingMeshData }`.
+
 | Function (`src/map/`) | Input | Output | Notes |
 |---|---|---|---|
-| `loadMapData()` | Map folder | `MapData` (size, `HeightField`, buildings, foliage, albedo path) | Rejects other format versions |
-| `mapWorldToUv()`, `sampleTerrainHeight()` | `MapData`, world xy | uv, height | Shared helpers |
-| `buildTerrainMesh()` | `MapData` | `TerrainMesh`: vertices (pos, normal, uv), indices, chunks with bounds | Grid up to 513², 32-cell chunks for culling |
-| `buildBuildingMesh()` | `MapData` | `BuildingMesh`: footprint triangles + heights + wall mask, one draw per building | Input of the geometry shader |
-| `extrudeBuildings()` | `BuildingMesh` | `MapMesh`: roofs + walls as triangles | CPU path, same rules as the geometry shader |
-| `toMeshData()` | `MapMesh` | P4's `MeshData` (`Vertex{pos, color, texCoord}`, uint32 indices) | Hand-over to P4's `Mesh` |
-| `writeMapObj()` | `MapMesh` | `.obj` + `.mtl` + albedo | Debug view in Blender / 3dviewer.net |
+| `loadMapScene()` (`MapScene.hpp`) | Map folder | `MapScene`: all of the below | Entry point for P3 and P4 |
+| `loadMapData()` (`data/MapLoader.hpp`) | Map folder | `MapData` (size, `HeightField`, buildings, foliage, albedo path) | Rejects other format versions |
+| `mapWorldToUv()`, `sampleTerrainHeight()` (`data/MapSampling.hpp`) | `MapData`, world xy | uv, height | Shared helpers |
+| `buildTerrainMesh()` (`mesh/TerrainMesh.hpp`) | `MapData` | `TerrainMesh`: vertices (pos, normal, uv), indices, chunks with bounds | Grid up to 513², 32-cell chunks for culling |
+| `buildBuildingMesh()` (`mesh/BuildingMesh.hpp`) | `MapData` | `BuildingMesh`: footprint triangles + heights + wall mask, one draw per building | Input of the geometry shader |
+| `extrudeBuildings()` (`mesh/BuildingExtrusion.hpp`) | `BuildingMesh` | `MapMesh`: roofs + walls as triangles | CPU path, same rules as the geometry shader |
+| `terrainToMapMesh()`, `toMeshData()` (`mesh/MeshConversion.hpp`) | `MapMesh` | P4's `MeshData` (`Vertex{pos, color, texCoord}`, uint32 indices) | Hand-over to P4's `Mesh` |
+| `writeMapObj()` (`export/ObjExport.hpp`) | `MapMesh` | `.obj` + `.mtl` + albedo | Debug view in Blender / 3dviewer.net |
 
 ## Stage 4: splats on the CPU (P3, then P2) *(planned)*
 
@@ -199,7 +205,7 @@ P3 (`foliage.json` to place foliage splats), P4 (`map.size` for the camera range
 
 | Step | Owner | Shader / function | Input | Output |
 |---|---|---|---|---|
-| Frustum culling | P1 | `Frustum.hpp` (CPU) | Chunk / building bounds, view-proj | Visible draws |
+| Frustum culling | P1 | `culling/Frustum.hpp` (CPU) | Chunk / building bounds, view-proj | Visible draws |
 | Splat projection | P2 | `project.slang` (compute) | `Gaussian3D` SSBO, `FrameUniforms` | `ProjectedSplat2D` SSBO (NDC center + depth, axes, conic + opacity, color), `DrawIndirectCommand` |
 | Sort | P2 | `radix_sort.slang` (compute) | View-space depth keys | Sorted indices (back to front) |
 | Terrain | P1 | `mesh/terrain.slang` | Terrain buffers, albedo | Color + depth |
