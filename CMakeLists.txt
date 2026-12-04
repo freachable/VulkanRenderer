@@ -120,10 +120,13 @@ add_executable(${PROJECT_NAME}
   src/graphics/renderer/Renderer.cpp
   src/graphics/renderer/FrameResources.cpp
 
-  src/map/MapData.cpp
-  src/map/TerrainMesh.cpp
-  src/map/BuildingMesh.cpp
-  src/map/MapMesh.cpp
+  src/map/MapScene.cpp
+  src/map/data/MapLoader.cpp
+  src/map/data/MapSampling.cpp
+  src/map/mesh/TerrainMesh.cpp
+  src/map/mesh/BuildingMesh.cpp
+  src/map/mesh/BuildingExtrusion.cpp
+  src/map/mesh/MeshConversion.cpp
 )
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
@@ -213,10 +216,14 @@ add_dependencies(${PROJECT_NAME} MapTerrainShaders MapBuildingShaders)
 # ---------------------------------------------------------------------------
 add_executable(MapCheck
   tests/MapCheck.cpp
-  src/map/MapData.cpp
-  src/map/TerrainMesh.cpp
-  src/map/BuildingMesh.cpp
-  src/map/MapMesh.cpp
+  src/map/MapScene.cpp
+  src/map/data/MapLoader.cpp
+  src/map/data/MapSampling.cpp
+  src/map/mesh/TerrainMesh.cpp
+  src/map/mesh/BuildingMesh.cpp
+  src/map/mesh/BuildingExtrusion.cpp
+  src/map/mesh/MeshConversion.cpp
+  src/map/export/ObjExport.cpp
   src/assets/ImageLoader.cpp
 )
 target_include_directories(MapCheck PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" ${Stb_INCLUDE_DIR})

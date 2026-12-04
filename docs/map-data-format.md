@@ -2,7 +2,7 @@
 
 > p1_001 (GitHub issue #5). Draft by P1, to be agreed with the team (P3 places foliage from `foliage.json`, P4's camera uses the world scale).
 
-A map is a directory with five files, read by `loadMapData` in `src/map/MapData.hpp`.
+A map is a directory with five files, read by `loadMapData` in `src/map/data/MapLoader.hpp`.
 
 ```
 assets/maps/<name>/
