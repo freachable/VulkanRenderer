@@ -17,6 +17,10 @@ public:
 	// Host-visible and coherent, mapped for its whole lifetime (see getMapped()).
 	static Buffer forUniform(VulkanContext const& context, vk::DeviceSize size);
 
+	// Device-local and uninitialized, for shaders to read and write.
+	// Storage and transfer usage are always set; add e.g. eIndirectBuffer or eVertexBuffer through extraUsage.
+	static Buffer forStorage(VulkanContext const& context, vk::DeviceSize size, vk::BufferUsageFlags extraUsage = {});
+
 	// Host-visible transfer source holding a copy of data.
 	static Buffer forStaging(VulkanContext const& context, std::span<std::byte const> data);
 
