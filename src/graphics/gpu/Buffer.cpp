@@ -29,6 +29,17 @@ Buffer Buffer::forUniform(VulkanContext const& context, vk::DeviceSize size)
 	return uniformBuffer;
 }
 
+Buffer Buffer::forStorage(VulkanContext const& context, vk::DeviceSize size, vk::BufferUsageFlags extraUsage)
+{
+	vk::BufferUsageFlags const usage =
+		vk::BufferUsageFlagBits::eStorageBuffer |
+		vk::BufferUsageFlagBits::eTransferSrc |
+		vk::BufferUsageFlagBits::eTransferDst |
+		extraUsage;
+
+	return Buffer(context, size, usage, vk::MemoryPropertyFlagBits::eDeviceLocal);
+}
+
 Buffer Buffer::forStaging(VulkanContext const& context, std::span<std::byte const> data)
 {
 	Buffer stagingBuffer(

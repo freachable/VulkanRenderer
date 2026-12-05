@@ -1,90 +1,60 @@
 #include "Renderer.hpp"
 
-#include "assets/AssetPaths.hpp"
-#include "assets/ImageLoader.hpp"
-#include "assets/ObjLoader.hpp"
-#include "graphics/gpu/Shader.hpp"
-#include "graphics/gpu/VertexLayout.hpp"
 #include "graphics/vulkan/Barriers.hpp"
-
-#include <cstdint>
-#include <cstring>
-
-#include <glm/gtc/matrix_transform.hpp>
 
 namespace
 {
-	Pipeline createPipeline(VulkanContext const& context, vk::DescriptorSetLayout descriptorSetLayout, RenderTargetFormats targets)
+	glm::vec3 const sunDirection = glm::normalize(glm::vec3(0.3f, 0.4f, 1.0f));
+
+	// Execution only (write-after-read): the previous frame may still read what compute overwrites,
+	// so compute buffers do not need one copy per frame in flight.
+	constexpr MemoryDependency previousFrameReadsBeforeCompute
 	{
-		Shader shader(context, AssetPaths::getShader("shader"),
-		{
-			{ vk::ShaderStageFlagBits::eVertex,   "vertMain" },
-			{ vk::ShaderStageFlagBits::eFragment, "fragMain" }
-		});
+		.srcStage  = vk::PipelineStageFlagBits2::eDrawIndirect | vk::PipelineStageFlagBits2::eVertexShader | vk::PipelineStageFlagBits2::eFragmentShader,
+		.srcAccess = vk::AccessFlagBits2::eNone,
+		.dstStage  = vk::PipelineStageFlagBits2::eComputeShader,
+		.dstAccess = vk::AccessFlagBits2::eNone
+	};
 
-		return Pipeline::graphics(context, shader,
-		{
-			.targets              = targets,
-			.descriptorSetLayouts = { &descriptorSetLayout, 1 },
-			.vertexInput          = meshVertexInput,
-			.depth                = DepthMode::TestAndWrite,
-			.blend                = BlendMode::Opaque,
-			.cull                 = CullMode::Back
-		});
-	}
-
-	vk::raii::Sampler createTextureSampler(VulkanContext const& context)
+	constexpr MemoryDependency computeWritesBeforeGraphics
 	{
-		vk::PhysicalDeviceProperties properties = context.getPhysicalDevice().getProperties();
+		.srcStage  = vk::PipelineStageFlagBits2::eComputeShader,
+		.srcAccess = vk::AccessFlagBits2::eShaderStorageWrite,
+		.dstStage  = vk::PipelineStageFlagBits2::eDrawIndirect | vk::PipelineStageFlagBits2::eVertexShader | vk::PipelineStageFlagBits2::eFragmentShader,
+		.dstAccess = vk::AccessFlagBits2::eIndirectCommandRead | vk::AccessFlagBits2::eShaderStorageRead
+	};
 
-		vk::SamplerCreateInfo samplerInfo
+	FrameUniforms makeFrameUniforms(vk::Extent2D extent, Camera const& camera)
+	{
+		float const width  = static_cast<float>(extent.width);
+		float const height = static_cast<float>(extent.height);
+
+		glm::mat4 const view = camera.getView();
+		glm::mat4 const proj = camera.getProjection(width / height);
+
+		return
 		{
-			.magFilter        = vk::Filter::eLinear,
-			.minFilter        = vk::Filter::eLinear,
-			.mipmapMode       = vk::SamplerMipmapMode::eLinear,
-			.addressModeU     = vk::SamplerAddressMode::eRepeat,
-			.addressModeV     = vk::SamplerAddressMode::eRepeat,
-			.addressModeW     = vk::SamplerAddressMode::eRepeat,
-			.mipLodBias       = 0.0f,
-			.anisotropyEnable = vk::True,
-			.maxAnisotropy    = properties.limits.maxSamplerAnisotropy,
-			.compareEnable    = vk::False,
-			.compareOp        = vk::CompareOp::eAlways
+			.view         = view,
+			.proj         = proj,
+			.viewProj     = proj * view,
+			.cameraPos    = glm::vec4(camera.getPosition(), 1.0f),
+			// Focal length in pixels: the perspective matrix holds 1 / tan(fov / 2) on its diagonal.
+			.viewport     = { width, height, proj[0][0] * width * 0.5f, proj[1][1] * height * 0.5f },
+			.sunDirection = glm::vec4(sunDirection, 0.0f)
 		};
-
-		return vk::raii::Sampler(context.getDevice(), samplerInfo);
-	}
-
-	std::vector<FrameResources> createFrames(
-		VulkanContext const& context,
-	    vk::raii::DescriptorPool const& descriptorPool,
-	    vk::raii::DescriptorSetLayout const& descriptorSetLayout,
-	    uint32_t framesInFlight,
-	    Texture const& texture,
-	    vk::raii::Sampler const& textureSampler
-	)
-	{
-		std::vector<FrameResources> frames;
-		frames.reserve(framesInFlight);
-
-		for (uint32_t i = 0; i < framesInFlight; i++)
-		{
-			frames.emplace_back(context, descriptorPool, descriptorSetLayout, texture.getImage().getView(), textureSampler);
-		}
-
-		return frames;
 	}
 }
 
 Renderer::Renderer(VulkanContext const& context, RenderContext const& renderContext)
 	: depthBuffer(context, renderContext.getSwapchain().getExtent())
-	, descriptorSetLayout(FrameResources::createDescriptorSetLayout(context))
-	, pipeline(createPipeline(context, *descriptorSetLayout, { renderContext.getSwapchain().getSurfaceFormat().format, depthBuffer.getFormat() }))
-	, mesh(context, loadObj(AssetPaths::getMesh("viking_room.obj")))
-	, texture(context, loadImage(AssetPaths::getTexture("viking_room.png")))
-	, textureSampler(createTextureSampler(context))
-	, descriptorPool(FrameResources::createDescriptorPool(context, renderContext.getFramesInFlight()))
-	, frames(createFrames(context, descriptorPool, descriptorSetLayout, renderContext.getFramesInFlight(), texture, textureSampler))
+	, frameUniformSets(context, renderContext.getFramesInFlight())
+	, featureSetup
+	{
+		.formats        = { .color = renderContext.getSwapchain().getSurfaceFormat().format, .depth = depthBuffer.getFormat() },
+		.framesInFlight = renderContext.getFramesInFlight(),
+		.frameSetLayout = frameUniformSets.getLayout()
+	}
+	, demo(context, featureSetup)
 {
 }
 
@@ -95,12 +65,34 @@ void Renderer::onSwapchainRecreated(Swapchain const& swapchain)
 
 void Renderer::draw(Frame const& frame, Camera const& camera)
 {
-	FrameResources& frameResources = frames[frame.frameIndex];
+	FrameUniforms const uniforms = makeFrameUniforms(frame.extent, camera);
 
-	updateUniformBuffer(frameResources, frame.extent, camera);
+	FeatureFrame const featureFrame
+	{
+		.commandBuffer = frame.commandBuffer,
+		.frameIndex    = frame.frameIndex,
+		.extent        = frame.extent,
+		.frameSet      = frameUniformSets.write(frame.frameIndex, uniforms),
+		.uniforms      = uniforms
+	};
 
-	// beginFrame has begun the command buffer and put the image in eColorAttachmentOptimal;
-	// endFrame transitions it for presenting and ends the command buffer.
+	memoryBarrier(frame.commandBuffer, previousFrameReadsBeforeCompute);
+	
+	// TODO: compute-call
+	
+	memoryBarrier(frame.commandBuffer, computeWritesBeforeGraphics);
+
+	beginRendering(frame);
+
+	// This is the viking rendering, swap for everything else
+	demo.recordOpaque(featureFrame);
+	frame.commandBuffer.endRendering();
+}
+
+// beginFrame has begun the command buffer and put the image in eColorAttachmentOptimal;
+// endFrame transitions it for presenting and ends the command buffer.
+void Renderer::beginRendering(Frame const& frame)
+{
 	auto const& commandBuffer = frame.commandBuffer;
 
 	Image const& depthImage = depthBuffer.getImage();
@@ -152,31 +144,6 @@ void Renderer::draw(Frame const& frame, Camera const& camera)
 
 	commandBuffer.beginRendering(renderingInfo);
 
-	pipeline.bind(commandBuffer);
-
-	mesh.bind(commandBuffer);
-
 	commandBuffer.setViewport(0, vk::Viewport(0.0f, static_cast<float>(frame.extent.height), static_cast<float>(frame.extent.width), -static_cast<float>(frame.extent.height), 0.0f, 1.0f));
 	commandBuffer.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), frame.extent));
-
-	pipeline.bindDescriptorSets(commandBuffer, { &*frameResources.descriptorSet, 1 });
-	mesh.draw(commandBuffer);
-
-	commandBuffer.endRendering();
-}
-
-void Renderer::updateUniformBuffer(FrameResources& frameResources, vk::Extent2D extent, Camera const& camera)
-{
-	float const width  = static_cast<float>(extent.width);
-	float const height = static_cast<float>(extent.height);
-
-	UniformBufferObject ubo{};
-	ubo.model     = glm::mat4(1.0f);
-	ubo.view      = camera.getView();
-	ubo.proj      = camera.getProjection(width / height);
-	ubo.cameraPos = camera.getPosition();
-	// Focal length in pixels: the perspective matrix holds 1 / tan(fov / 2) on its diagonal.
-	ubo.viewportParams = { width, height, ubo.proj[0][0] * width * 0.5f, ubo.proj[1][1] * height * 0.5f };
-
-	std::memcpy(frameResources.uniformBuffer.getMapped(), &ubo, sizeof(ubo));
 }

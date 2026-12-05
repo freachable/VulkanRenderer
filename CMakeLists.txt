@@ -86,7 +86,6 @@ else()
   set(RUNTIME_DIR "${CMAKE_BINARY_DIR}/bin")
 endif()
 set(SHADER_DIR "${RUNTIME_DIR}/shaders")
-set(SHADER_SPV "${SHADER_DIR}/shader.spv")
 
 # ---------------------------------------------------------------------------
 # Application
@@ -117,7 +116,9 @@ add_executable(${PROJECT_NAME}
   src/graphics/gpu/Pipeline.cpp
 
   src/graphics/renderer/Renderer.cpp
-  src/graphics/renderer/FrameResources.cpp
+  src/graphics/renderer/FrameUniformSets.cpp
+
+  src/demo/DemoMeshRenderer.cpp
 )
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
@@ -153,34 +154,38 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
 # ---------------------------------------------------------------------------
 # Shaders
 # ---------------------------------------------------------------------------
-function(add_slang_shader_target TARGET)
-  cmake_parse_arguments(SHADER "" "OUTPUT" "SOURCES" ${ARGN})
+set(SHADER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders")
+file(GLOB SHADER_INCLUDES CONFIGURE_DEPENDS "${SHADER_SOURCE_DIR}/common/*.slang")
+set(SHADER_OUTPUTS "")
 
-  if(NOT SHADER_SOURCES)
-    message(FATAL_ERROR "No Slang shader sources provided")
+function(add_slang_shader NAME)
+  cmake_parse_arguments(SHADER "" "" "ENTRIES" ${ARGN})
+  if(NOT SHADER_ENTRIES)
+    set(SHADER_ENTRIES vertMain fragMain)
   endif()
 
-  get_filename_component(SHADER_OUTPUT_DIR "${SHADER_OUTPUT}" DIRECTORY)
+  set(ENTRY_ARGS "")
+  foreach(ENTRY IN LISTS SHADER_ENTRIES)
+    list(APPEND ENTRY_ARGS -entry ${ENTRY})
+  endforeach()
+
+  set(SOURCE "${SHADER_SOURCE_DIR}/${NAME}.slang")
+  set(OUTPUT "${SHADER_DIR}/${NAME}.spv")
+  get_filename_component(OUTPUT_DIR "${OUTPUT}" DIRECTORY)
 
   add_custom_command(
-    OUTPUT "${SHADER_OUTPUT}"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${SHADER_OUTPUT_DIR}"
-    COMMAND "${SLANGC_EXECUTABLE}"
-            ${SHADER_SOURCES}
-            -entry vertMain
-            -entry fragMain
-            -o "${SHADER_OUTPUT}"
-    DEPENDS ${SHADER_SOURCES}
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    COMMENT "Compiling Slang shaders"
+    OUTPUT "${OUTPUT}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${OUTPUT_DIR}"
+    COMMAND "${SLANGC_EXECUTABLE}" "${SOURCE}" ${ENTRY_ARGS} -I "${SHADER_SOURCE_DIR}" -o "${OUTPUT}"
+    DEPENDS "${SOURCE}" ${SHADER_INCLUDES}
+    COMMENT "Compiling shader ${NAME}"
     VERBATIM
   )
 
-  add_custom_target(${TARGET} DEPENDS "${SHADER_OUTPUT}")
+  set(SHADER_OUTPUTS ${SHADER_OUTPUTS} "${OUTPUT}" PARENT_SCOPE)
 endfunction()
 
-add_slang_shader_target(VulkanRendererShaders
-  SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/shader.slang"
-  OUTPUT  "${SHADER_SPV}"
-)
-add_dependencies(${PROJECT_NAME} VulkanRendererShaders)
+add_slang_shader(shader)
+
+add_custom_target(Shaders DEPENDS ${SHADER_OUTPUTS})
+add_dependencies(${PROJECT_NAME} Shaders)

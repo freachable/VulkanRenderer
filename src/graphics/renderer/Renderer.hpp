@@ -1,19 +1,16 @@
 #pragma once
 
+#include "demo/DemoMeshRenderer.hpp"
 #include "graphics/gpu/DepthBuffer.hpp"
-#include "graphics/gpu/Mesh.hpp"
-#include "graphics/gpu/Pipeline.hpp"
-#include "graphics/gpu/Texture.hpp"
-#include "graphics/renderer/FrameResources.hpp"
+#include "graphics/renderer/Feature.hpp"
+#include "graphics/renderer/FrameUniformSets.hpp"
 #include "graphics/vulkan/RenderContext.hpp"
 #include "graphics/vulkan/Vulkan.hpp"
 #include "graphics/vulkan/VulkanContext.hpp"
 #include "scene/Camera.hpp"
 
-#include <vector>
-
-// Owns what gets drawn: the pipeline, the mesh and its per-frame uniforms.
-// The RenderContext decides when a frame happens; the Renderer records what goes into it.
+// Owns the frame's structure (uniforms, depth buffer, phase order and the barriers between phases)
+// and calls each feature in its phase. The RenderContext decides when a frame happens.
 class Renderer
 {
 public:
@@ -30,25 +27,14 @@ public:
 	void onSwapchainRecreated(Swapchain const& swapchain);
 
 private:
-	void updateUniformBuffer(FrameResources& frameResources, vk::Extent2D extent, Camera const& camera);
+	void beginRendering(Frame const& frame);
 
-	// Declared before pipeline: the pipeline is created with its format.
-	DepthBuffer depthBuffer;
+	DepthBuffer      depthBuffer;
+	FrameUniformSets frameUniformSets;
 
-	// Declared before pipeline: the pipeline layout is created from it.
-	vk::raii::DescriptorSetLayout descriptorSetLayout;
+	// Declared after depthBuffer and frameUniformSets: it is built from them.
+	FeatureSetup featureSetup;
 
-	Pipeline pipeline;
-
-	Mesh    mesh;
-	Texture texture;
-
-	// Shared by all textures; it only says how they are sampled.
-	vk::raii::Sampler textureSampler;
-
-	vk::raii::DescriptorPool descriptorPool;
-
-	// One per frame in flight, indexed by Frame::frameIndex.
-	// Declared after descriptorPool, so it is destroyed before it.
-	std::vector<FrameResources> frames;
+	// Declared last, so features are destroyed before the frame resources they use.
+	DemoMeshRenderer demo;
 };
