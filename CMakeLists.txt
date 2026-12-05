@@ -116,7 +116,9 @@ add_executable(${PROJECT_NAME}
   src/graphics/gpu/Pipeline.cpp
 
   src/graphics/renderer/Renderer.cpp
-  src/graphics/renderer/FrameResources.cpp
+  src/graphics/renderer/FrameUniformSets.cpp
+
+  src/demo/DemoMeshRenderer.cpp
 )
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
