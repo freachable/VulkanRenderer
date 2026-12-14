@@ -87,7 +87,6 @@ else()
   set(RUNTIME_DIR "${CMAKE_BINARY_DIR}/bin")
 endif()
 set(SHADER_DIR "${RUNTIME_DIR}/shaders")
-set(SHADER_SPV "${SHADER_DIR}/shader.spv")
 
 # ---------------------------------------------------------------------------
 # Application
@@ -115,10 +114,12 @@ add_executable(${PROJECT_NAME}
   src/graphics/gpu/DepthBuffer.cpp
   src/graphics/gpu/Mesh.cpp
   src/graphics/gpu/Shader.cpp
-  src/graphics/gpu/GraphicsPipeline.cpp
+  src/graphics/gpu/Pipeline.cpp
 
   src/graphics/renderer/Renderer.cpp
-  src/graphics/renderer/FrameResources.cpp
+  src/graphics/renderer/FrameUniformSets.cpp
+
+  src/demo/DemoMeshRenderer.cpp
 
   src/map/MapScene.cpp
   src/map/data/MapLoader.cpp
@@ -163,52 +164,45 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
 # ---------------------------------------------------------------------------
 # Shaders
 # ---------------------------------------------------------------------------
-function(add_slang_shader_target TARGET)
-  cmake_parse_arguments(SHADER "" "OUTPUT" "SOURCES;ENTRIES" ${ARGN})
+set(SHADER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders")
+file(GLOB SHADER_INCLUDES CONFIGURE_DEPENDS "${SHADER_SOURCE_DIR}/common/*.slang")
+set(SHADER_OUTPUTS "")
+
+function(add_slang_shader NAME)
+  cmake_parse_arguments(SHADER "" "" "ENTRIES" ${ARGN})
   if(NOT SHADER_ENTRIES)
     set(SHADER_ENTRIES vertMain fragMain)
   endif()
-  list(TRANSFORM SHADER_ENTRIES PREPEND "-entry;")
 
-  if(NOT SHADER_SOURCES)
-    message(FATAL_ERROR "No Slang shader sources provided")
-  endif()
+  set(ENTRY_ARGS "")
+  foreach(ENTRY IN LISTS SHADER_ENTRIES)
+    list(APPEND ENTRY_ARGS -entry ${ENTRY})
+  endforeach()
 
-  get_filename_component(SHADER_OUTPUT_DIR "${SHADER_OUTPUT}" DIRECTORY)
+  set(SOURCE "${SHADER_SOURCE_DIR}/${NAME}.slang")
+  set(OUTPUT "${SHADER_DIR}/${NAME}.spv")
+  get_filename_component(OUTPUT_DIR "${OUTPUT}" DIRECTORY)
 
   add_custom_command(
-    OUTPUT "${SHADER_OUTPUT}"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${SHADER_OUTPUT_DIR}"
-    COMMAND "${SLANGC_EXECUTABLE}"
-            ${SHADER_SOURCES}
-            ${SHADER_ENTRIES}
-            -o "${SHADER_OUTPUT}"
-    DEPENDS ${SHADER_SOURCES}
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    COMMENT "Compiling Slang shaders"
+    OUTPUT "${OUTPUT}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${OUTPUT_DIR}"
+    COMMAND "${SLANGC_EXECUTABLE}" "${SOURCE}" ${ENTRY_ARGS} -I "${SHADER_SOURCE_DIR}" -o "${OUTPUT}"
+    DEPENDS "${SOURCE}" ${SHADER_INCLUDES}
+    COMMENT "Compiling shader ${NAME}"
     VERBATIM
   )
 
-  add_custom_target(${TARGET} DEPENDS "${SHADER_OUTPUT}")
+  set(SHADER_OUTPUTS ${SHADER_OUTPUTS} "${OUTPUT}" PARENT_SCOPE)
 endfunction()
 
-add_slang_shader_target(VulkanRendererShaders
-  SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/shader.slang"
-  OUTPUT  "${SHADER_SPV}"
-)
-add_dependencies(${PROJECT_NAME} VulkanRendererShaders)
+add_slang_shader(shader)
 
 # p1_007, p1_008: map shaders, loaded as AssetPaths::getShader("mesh/terrain") and "mesh/building".
-add_slang_shader_target(MapTerrainShaders
-  SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/mesh/terrain.slang"
-  OUTPUT  "${SHADER_DIR}/mesh/terrain.spv"
-)
-add_slang_shader_target(MapBuildingShaders
-  SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/mesh/building.slang"
-  OUTPUT  "${SHADER_DIR}/mesh/building.spv"
-  ENTRIES vertMain geomMain fragMain
-)
-add_dependencies(${PROJECT_NAME} MapTerrainShaders MapBuildingShaders)
+add_slang_shader(mesh/terrain)
+add_slang_shader(mesh/building ENTRIES vertMain geomMain fragMain)
+
+add_custom_target(Shaders DEPENDS ${SHADER_OUTPUTS})
+add_dependencies(${PROJECT_NAME} Shaders)
 
 # ---------------------------------------------------------------------------
 # p1_006, p1_007, p1_008: CPU checks of the map code, no window or GPU needed.
