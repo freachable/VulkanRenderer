@@ -1,15 +1,10 @@
 // p1_007 (GitHub #11)
 // Terrain: the heightmap grid, textured with the top-down albedo map.
 
-struct SceneUniforms
-{
-    float4x4 viewProj;
-    float4   sunDirection;    // xyz: unit vector pointing towards the sun
-    float4   cameraPosition;
-};
+// Set 0: the renderer's FrameUniforms (viewProj, sunDirection, ...). Set 1: this pipeline's albedo.
+#include "common/frame.slang"
 
-[[vk::binding(0, 0)]] ConstantBuffer<SceneUniforms> scene;
-[[vk::binding(1, 0)]] Sampler2D albedoMap;
+[[vk::binding(0, 1)]] Sampler2D albedoMap;
 
 struct VSInput
 {
@@ -29,7 +24,7 @@ struct VSOutput
 VSOutput vertMain(VSInput input)
 {
     VSOutput output;
-    output.position = mul(scene.viewProj, float4(input.position, 1.0));
+    output.position = mul(frame.viewProj, float4(input.position, 1.0));
     output.normal = input.normal;
     output.uv = input.uv;
     return output;
@@ -39,6 +34,6 @@ VSOutput vertMain(VSInput input)
 float4 fragMain(VSOutput input) : SV_Target
 {
     float3 albedo = albedoMap.Sample(input.uv).rgb;
-    float diffuse = saturate(dot(normalize(input.normal), scene.sunDirection.xyz));
+    float diffuse = saturate(dot(normalize(input.normal), frame.sunDirection.xyz));
     return float4(albedo * (0.35 + 0.65 * diffuse), 1.0);
 }

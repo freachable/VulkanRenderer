@@ -60,14 +60,14 @@ flowchart TD
 
     subgraph FRAME["6. Every frame"]
         CAM["P4: Camera"]
-        FU[/"FrameUniforms (UBO, set 0)<br/>model, view, proj mat4, cameraPos vec3,<br/>viewportParams vec4 (width, height, focal x, focal y)"/]
-        CULL["P1: frustum culling (CPU, culling/Frustum.hpp)"]
+        FU[/"FrameUniforms (UBO, set 0, 240 B, common/frame.slang)<br/>view, proj, viewProj mat4, cameraPos vec4,<br/>viewport vec4 (width, height, focal x, focal y), sunDirection vec4"/]
+        CULL["P1: frustum culling (CPU, culling/MapCulling.hpp)"]
         VIS[/"visible draws<br/>TerrainChunk / BuildingDraw ranges"/]
         PROJ["P2: project.slang (compute)"]
         PS[/"ProjectedSplat2D[] SSBO (64 B each)<br/>ndcCenterDepth, axes (3-sigma), conicOpacity, color<br/>+ DrawIndirectCommand {6, visible count, 0, 0}<br/>+ depth keys u32[]"/]
         SORT["P2: radix_sort.slang (compute)"]
         SI[/"sorted indices u32[] SSBO, back to front"/]
-        MESH["P1: terrain.slang, building.slang"]
+        MESH["P1: MapRenderer::recordOpaque()<br/>terrain.slang, building.slang"]
         CD[/"color B8G8R8A8_SRGB + depth D32_SFLOAT"/]
         BB["P3: billboard shader"]
         PRES["P4: Renderer, present"]
@@ -138,7 +138,7 @@ flowchart TD
 | `MapMesh` | C++ struct | `MapMeshVertex{position, normal, color, uv}`, u32 indices | P1 `extrudeBuildings()` | P1 `toMeshData()`, `writeMapObj()` |
 | `MeshData` | C++ struct (P4) | `Vertex{pos, color, texCoord}`, u32 indices | P1 `toMeshData()` | P4 `Mesh` |
 | `Gaussian3D[]` | C++ / SSBO | 4 x vec4, 64 B: `posOpacity`, `scale`, `rot`, `color` | P3 `loadSplats()` *(planned)* | P2 |
-| `FrameUniforms` | UBO, set 0 | `model`, `view`, `proj`, `cameraPos`, `viewportParams` | P4 `Camera` | P1, P2, P3 |
+| `FrameUniforms` | UBO, set 0 | `view`, `proj`, `viewProj`, `cameraPos`, `viewport`, `sunDirection` (`common/frame.slang`) | P4 `Renderer` + `Camera` | P1, P2, P3 |
 | `ProjectedSplat2D[]` | SSBO | 4 x vec4, 64 B: `ndcCenterDepth`, `axes`, `conicOpacity`, `color` | P2 `project.slang` | P3 |
 | `DrawIndirectCommand` | Buffer | `VkDrawIndirectCommand`: 6 vertices, visible splats as instances | P2 `project.slang` | P3 (indirect draw) |
 | Sorted indices | SSBO | u32[], back to front | P2 `radix_sort.slang` | P3 |
@@ -199,13 +199,13 @@ returns `MapScene { data, terrain, buildings, terrainMeshData, buildingMeshData 
 |---|---|---|
 | `Mesh` | `MeshData` | Vertex + index buffer |
 | Texture *(P4)* | `albedo.png` | Sampled image for the terrain shader |
-| `Camera` | Window input | `FrameUniforms` / `UniformBufferObject`: model, view, proj, cameraPos, viewportParams (set 0) |
+| `Camera`, `Renderer` | Window input | `FrameUniforms`: view, proj, viewProj, cameraPos, viewport, sunDirection (set 0) |
 
 ## Stage 6: every frame
 
 | Step | Owner | Shader / function | Input | Output |
 |---|---|---|---|---|
-| Frustum culling | P1 | `culling/Frustum.hpp` (CPU) | Chunk / building bounds, view-proj | Visible draws |
+| Frustum culling | P1 | `culling/MapCulling.hpp` (CPU) | Chunk / building bounds, view-proj | Visible draws |
 | Splat projection | P2 | `project.slang` (compute) | `Gaussian3D` SSBO, `FrameUniforms` | `ProjectedSplat2D` SSBO (NDC center + depth, axes, conic + opacity, color), `DrawIndirectCommand` |
 | Sort | P2 | `radix_sort.slang` (compute) | View-space depth keys | Sorted indices (back to front) |
 | Terrain | P1 | `mesh/terrain.slang` | Terrain buffers, albedo | Color + depth |

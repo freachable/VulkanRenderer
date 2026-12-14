@@ -52,6 +52,9 @@ Application::Application()
 	{
 		renderer.onSwapchainRecreated(swapchain);
 	});
+
+	// p1_005: start above the map, with speed and clip planes for its size.
+	renderer.getMap().placeCamera(camera);
 }
 
 void Application::run()
