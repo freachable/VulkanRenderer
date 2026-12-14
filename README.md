@@ -20,8 +20,13 @@ build\windows-debug\bin\VulkanRenderer.exe
 
 `VCPKG_ROOT` is the vcpkg that comes with Visual Studio (adjust the path for VS 2022), or your own clone.
 
+With a non-English Visual Studio, run `chcp 65001` in the prompt first. Otherwise Ninja does not
+understand the compiler's localized include notes, and editing a header does not rebuild the files
+that include it.
+
 The app draws the map `assets/maps/sample`; set `VR_MAP=<name>` to draw `assets/maps/<name>` instead.
-Hold the right mouse button to look around, move with WASD, Q/E for down/up.
+Hold the right mouse button to look around, move with WASD, Q/E for down/up. `VR_LOD=0` turns the
+terrain level of detail off, to compare the triangle counts printed in the console.
 
 **Linux:** run `devenv shell`, then `build` and `run` (see `devenv.nix`).
 
@@ -62,7 +67,7 @@ P1's map module is in `src/map/`, one file per step, in the order of [docs/data-
 src/map/
   MapScene.hpp           entry point: loadMapScene() loads a map and builds all meshes
   data/                  MapData (types), MapLoader (map.json -> MapData), MapSampling (height, uv)
-  mesh/                  TerrainMesh, BuildingMesh (geometry shader input), BuildingExtrusion (CPU),
+  mesh/                  TerrainMesh, TerrainLod, BuildingMesh (geometry shader input), BuildingExtrusion (CPU),
                          MapMesh (types), MeshConversion (-> P4's MeshData)
   culling/               Frustum, MapCulling (CPU frustum culling, merged draw ranges)
   render/                MapRenderer (draws the map in the renderer's opaque phase)
@@ -114,4 +119,14 @@ the GitHub issue, e.g. `p1_001 (GitHub #5)`.
 | p1_007 | #11 | Terrain mesh | Done: drawn with the albedo and sun lighting |
 | p1_008 | #12 | Building extrusion (geometry shader) | Done: drawn with the geometry shader; CPU extrusion (`src/map/mesh/BuildingExtrusion`) for the OBJ export |
 | p1_009 | #13 | Backface + frustum culling (CPU) | Done: back faces culled by the pipelines, chunks and buildings by `MapCulling` each frame, stats printed; checked by MapCheck |
-| p1_010 to p1_014 | #14 to #18 | GPU culling, shadows, Hi-Z, mesh shaders, terrain LOD | Not started |
+| p1_010 to p1_013 | #14 to #17 | GPU culling, shadows, Hi-Z, mesh shaders | Not started; need framework support (see below) |
+| p1_014 | #18 | Terrain LOD | Done: 4 levels per chunk with skirts against cracks (`src/map/mesh/TerrainLod`), chosen by distance; checked by MapCheck |
+
+What the open tasks need from the framework (to agree with P4 first):
+
+| Task | Needs |
+|---|---|
+| p1_010 GPU culling | A compute phase hook before the graphics pass (`Renderer::draw` has a TODO for it), device features `multiDrawIndirect` and `drawIndirectCount` |
+| p1_011 Sun shadows | A phase before the main pass that renders depth into a feature's own shadow map |
+| p1_012 Hi-Z occlusion culling | The depth buffer kept after the opaque pass (now `eDontCare`) and a compute phase after it, or last frame's depth |
+| p1_013 Mesh shader extrusion | Device extension `VK_EXT_mesh_shader` with its features, and mesh pipelines in `Pipeline::graphics()` |

@@ -125,6 +125,7 @@ add_executable(${PROJECT_NAME}
   src/map/data/MapLoader.cpp
   src/map/data/MapSampling.cpp
   src/map/mesh/TerrainMesh.cpp
+  src/map/mesh/TerrainLod.cpp
   src/map/mesh/BuildingMesh.cpp
   src/map/mesh/BuildingExtrusion.cpp
   src/map/mesh/MeshConversion.cpp
@@ -216,6 +217,7 @@ add_executable(MapCheck
   src/map/data/MapLoader.cpp
   src/map/data/MapSampling.cpp
   src/map/mesh/TerrainMesh.cpp
+  src/map/mesh/TerrainLod.cpp
   src/map/mesh/BuildingMesh.cpp
   src/map/mesh/BuildingExtrusion.cpp
   src/map/mesh/MeshConversion.cpp

@@ -180,6 +180,7 @@ returns `MapScene { data, terrain, buildings, terrainMeshData, buildingMeshData 
 | `loadMapData()` (`data/MapLoader.hpp`) | Map folder | `MapData` (size, `HeightField`, buildings, foliage, albedo path) | Rejects other format versions |
 | `mapWorldToUv()`, `sampleTerrainHeight()` (`data/MapSampling.hpp`) | `MapData`, world xy | uv, height | Shared helpers |
 | `buildTerrainMesh()` (`mesh/TerrainMesh.hpp`) | `MapData` | `TerrainMesh`: vertices (pos, normal, uv), indices, chunks with bounds | Grid up to 513², 32-cell chunks for culling |
+| `buildTerrainLod()` (`mesh/TerrainLod.hpp`) | `TerrainMesh` | `TerrainLod`: index ranges per chunk for 4 levels, skirt vertices | Used by `MapRenderer`; level chosen per chunk by distance (p1_014) |
 | `buildBuildingMesh()` (`mesh/BuildingMesh.hpp`) | `MapData` | `BuildingMesh`: footprint triangles + heights + wall mask, one draw per building | Input of the geometry shader |
 | `extrudeBuildings()` (`mesh/BuildingExtrusion.hpp`) | `BuildingMesh` | `MapMesh`: roofs + walls as triangles | CPU path, same rules as the geometry shader |
 | `terrainToMapMesh()`, `toMeshData()` (`mesh/MeshConversion.hpp`) | `MapMesh` | P4's `MeshData` (`Vertex{pos, color, texCoord}`, uint32 indices) | Hand-over to P4's `Mesh` |

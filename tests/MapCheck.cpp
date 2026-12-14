@@ -221,6 +221,67 @@ namespace
 		            chunks.visible, chunks.total, chunks.ranges.size(), houses.visible, houses.total, houses.ranges.size());
 	}
 
+	// p1_014: terrain LOD index lists, skirts and level selection.
+	void checkTerrainLod(MapData const& map)
+	{
+		TerrainMesh const terrain = buildTerrainMesh(map);
+		TerrainLod const lod = buildTerrainLod(terrain);
+
+		check(lod.chunkLevels.size() == terrain.chunks.size(), "LOD: one entry per chunk");
+		check(lod.indices.size() % 3 == 0, "LOD: whole triangles");
+
+		bool inRange = true;
+		for (uint32_t index : lod.indices)
+		{
+			inRange = inRange && index < lod.vertices.size();
+		}
+		check(inRange, "LOD: indices point at existing vertices");
+
+		float highest = terrain.vertices.front().position.z;
+		for (TerrainVertex const& v : terrain.vertices)
+		{
+			highest = std::max(highest, v.position.z);
+		}
+		bool skirtsBelow = true;
+		for (size_t v = terrain.vertices.size(); v < lod.vertices.size(); v++)
+		{
+			skirtsBelow = skirtsBelow && lod.vertices[v].position.z <= highest - lod.skirtDepth + 1e-3f;
+		}
+		check(lod.vertices.size() > terrain.vertices.size() || terrain.chunks.size() == 1, "LOD: skirt vertices exist between chunks");
+		check(skirtsBelow, "LOD: skirt vertices hang below the terrain");
+		check(lod.skirtDepth >= 1.0f, "LOD: skirts are at least 1 m deep");
+
+		// Level 0 holds the full chunk surface; each coarser level has fewer indices, levels are stored in order.
+		size_t totals[terrainLodLevels] = {};
+		bool coarser = true;
+		bool levelMajor = true;
+		for (size_t c = 0; c < terrain.chunks.size(); c++)
+		{
+			check(lod.chunkLevels[c][0].indexCount >= terrain.chunks[c].indexCount, "LOD: level 0 has the full chunk surface");
+			for (uint32_t level = 0; level < terrainLodLevels; level++)
+			{
+				totals[level] += lod.chunkLevels[c][level].indexCount;
+				if (level > 0)
+				{
+					coarser = coarser && lod.chunkLevels[c][level].indexCount < lod.chunkLevels[c][level - 1].indexCount;
+					levelMajor = levelMajor && lod.chunkLevels[c][level].firstIndex > lod.chunkLevels[c][level - 1].firstIndex;
+				}
+			}
+		}
+		check(coarser, "LOD: every level has fewer indices than the one before");
+		check(levelMajor, "LOD: index lists are stored level by level");
+
+		// Selection: on top of a chunk full detail, far away the coarsest level.
+		TerrainChunk const& chunk = terrain.chunks.front();
+		glm::vec3 const center = (chunk.boundsMin + chunk.boundsMax) * 0.5f;
+		float const extent = std::max(map.size.x, map.size.y);
+		check(selectTerrainLodLevel(chunk, center + glm::vec3(0.0f, 0.0f, 10.0f)) == 0, "LOD: level 0 right above a chunk");
+		check(selectTerrainLodLevel(chunk, center + glm::vec3(0.0f, 0.0f, 20.0f * extent)) == terrainLodLevels - 1, "LOD: coarsest level far away");
+
+		std::printf("LOD:       triangles per level (whole map, with skirts) %zu / %zu / %zu / %zu, %zu skirt vertices\n",
+		            totals[0] / 3, totals[1] / 3, totals[2] / 3, totals[3] / 3, lod.vertices.size() - terrain.vertices.size());
+	}
+
 	// p1_001: readers reject other format versions.
 	void checkVersionRejected()
 	{
@@ -271,6 +332,7 @@ int main(int argc, char** argv)
 		checkBuildings(map);
 		checkVersionRejected();
 		checkCulling(map);
+		checkTerrainLod(map);
 
 		MapMesh const terrain   = terrainToMapMesh(buildTerrainMesh(map));
 		MapMesh const buildings = extrudeBuildings(map, buildBuildingMesh(map));

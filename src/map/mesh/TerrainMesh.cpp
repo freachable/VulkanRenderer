@@ -19,6 +19,8 @@ TerrainMesh buildTerrainMesh(MapData const& map, uint32_t maxVerticesPerSide, ui
 	auto vertexIndex = [nx](uint32_t i, uint32_t j) { return j * nx + i; };
 
 	TerrainMesh mesh;
+	mesh.columns = nx;
+	mesh.rows    = ny;
 
 	// Vertices: positions first, normals need the neighbors' heights.
 	mesh.vertices.resize(static_cast<size_t>(nx) * ny);
@@ -66,7 +68,14 @@ TerrainMesh buildTerrainMesh(MapData const& map, uint32_t maxVerticesPerSide, ui
 			uint32_t const endX = std::min(cx + chunkCells, cellsX);
 			uint32_t const endY = std::min(cy + chunkCells, cellsY);
 
-			TerrainChunk chunk{ .firstIndex = static_cast<uint32_t>(mesh.indices.size()) };
+			TerrainChunk chunk
+			{
+				.firstIndex = static_cast<uint32_t>(mesh.indices.size()),
+				.cellX      = cx,
+				.cellY      = cy,
+				.cellsWide  = endX - cx,
+				.cellsHigh  = endY - cy
+			};
 			chunk.boundsMin = chunk.boundsMax = mesh.vertices[vertexIndex(cx, cy)].position;
 
 			for (uint32_t j = cy; j < endY; j++)

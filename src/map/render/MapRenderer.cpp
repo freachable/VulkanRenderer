@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <span>
+#include <string_view>
 #include <utility>
 
 namespace
@@ -182,9 +183,11 @@ MapRenderer::MapRenderer(VulkanContext const& context, FeatureSetup const& setup
 	: albedoSetLayout(createAlbedoSetLayout(context))
 	, terrainPipeline(createTerrainPipeline(context, setup, *albedoSetLayout))
 	, buildingPipeline(createBuildingPipeline(context, setup))
-	, terrainVertices(Buffer::forDeviceLocal(context, bytesOf(scene.terrain.vertices), vk::BufferUsageFlagBits::eVertexBuffer))
-	, terrainIndices(Buffer::forDeviceLocal(context, bytesOf(scene.terrain.indices), vk::BufferUsageFlagBits::eIndexBuffer))
+	, terrainLod(buildTerrainLod(scene.terrain))
+	, terrainVertices(Buffer::forDeviceLocal(context, bytesOf(terrainLod.vertices), vk::BufferUsageFlagBits::eVertexBuffer))
+	, terrainIndices(Buffer::forDeviceLocal(context, bytesOf(terrainLod.indices), vk::BufferUsageFlagBits::eIndexBuffer))
 	, terrainChunks(scene.terrain.chunks)
+	, terrainChunksFull(scene.terrain.chunks)
 	, buildingDraws(scene.buildings.buildings)
 	, albedo(context, loadImage(scene.data.albedoPath))
 	, albedoSampler(createAlbedoSampler(context))
@@ -193,14 +196,26 @@ MapRenderer::MapRenderer(VulkanContext const& context, FeatureSetup const& setup
 	, mapSize(scene.data.size)
 	, maxHeight(highestPoint(scene))
 {
+	// p1_014: the buffers hold the LOD index lists, so "LOD off" draws level 0 of every chunk.
+	for (size_t c = 0; c < terrainChunksFull.size(); c++)
+	{
+		terrainChunksFull[c].firstIndex = terrainLod.chunkLevels[c][0].firstIndex;
+		terrainChunksFull[c].indexCount = terrainLod.chunkLevels[c][0].indexCount;
+	}
+	terrainLod.vertices = {};
+	terrainLod.indices  = {};
+
+	char const* lodSetting = std::getenv("VR_LOD");
+	useLod = lodSetting == nullptr || std::string_view(lodSetting) != "0";
+
 	// Zero-sized buffers are invalid in Vulkan.
 	if (!scene.buildings.vertices.empty())
 	{
 		buildingVertices = Buffer::forDeviceLocal(context, bytesOf(scene.buildings.vertices), vk::BufferUsageFlagBits::eVertexBuffer);
 	}
 
-	std::printf("map: %s, %.0f x %.0f m, %zu terrain chunks, %zu buildings\n",
-	            scene.data.name.c_str(), mapSize.x, mapSize.y, terrainChunks.size(), buildingDraws.size());
+	std::printf("map: %s, %.0f x %.0f m, %zu terrain chunks, %zu buildings, terrain LOD %s\n",
+	            scene.data.name.c_str(), mapSize.x, mapSize.y, terrainChunks.size(), buildingDraws.size(), useLod ? "on" : "off");
 }
 
 void MapRenderer::placeCamera(Camera& camera) const
@@ -219,8 +234,15 @@ void MapRenderer::recordOpaque(FeatureFrame const& frame)
 	vk::raii::CommandBuffer const& commandBuffer = frame.commandBuffer;
 	Frustum const frustum = Frustum::fromViewProjection(frame.uniforms.viewProj);
 
-	// p1_007: terrain, one draw per run of visible chunks.
-	cullTerrainChunks(frustum, terrainChunks, terrainCull);
+	// p1_007, p1_014: terrain, one draw per run of visible chunks of the same level.
+	if (useLod)
+	{
+		cullTerrainLod(frustum, glm::vec3(frame.uniforms.cameraPos), terrainChunks, terrainLod, terrainCull);
+	}
+	else
+	{
+		cullTerrainChunks(frustum, terrainChunksFull, terrainCull);
+	}
 
 	terrainPipeline.bind(commandBuffer);
 	std::array const terrainSets{ frame.frameSet, *albedoSet };
@@ -256,17 +278,18 @@ void MapRenderer::recordOpaque(FeatureFrame const& frame)
 void MapRenderer::printCullStats()
 {
 	auto const now = std::chrono::steady_clock::now();
-	bool const changed = terrainCull.visible != lastVisibleChunks || buildingCull.visible != lastVisibleBuildings;
+	bool const changed = terrainCull.drawn != lastTerrainDrawn || buildingCull.visible != lastVisibleBuildings;
 	if (!changed || now - lastStatsPrint < std::chrono::seconds(1))
 	{
 		return;
 	}
 
 	lastStatsPrint       = now;
-	lastVisibleChunks    = terrainCull.visible;
+	lastTerrainDrawn     = terrainCull.drawn;
 	lastVisibleBuildings = buildingCull.visible;
 
-	std::printf("culling: terrain chunks %u/%u (%zu draws), buildings %u/%u (%zu draws)\n",
-	            terrainCull.visible, terrainCull.total, terrainCull.ranges.size(),
+	std::printf("culling: terrain chunks %u/%u (%zu draws, %u triangles, per LOD level %u/%u/%u/%u), buildings %u/%u (%zu draws)\n",
+	            terrainCull.visible, terrainCull.total, terrainCull.ranges.size(), terrainCull.drawn / 3,
+	            terrainCull.perLevel[0], terrainCull.perLevel[1], terrainCull.perLevel[2], terrainCull.perLevel[3],
 	            buildingCull.visible, buildingCull.total, buildingCull.ranges.size());
 }

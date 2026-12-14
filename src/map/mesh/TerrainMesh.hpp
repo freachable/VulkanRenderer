@@ -42,15 +42,23 @@ struct TerrainChunk
 	uint32_t  indexCount = 0;
 	glm::vec3 boundsMin{ 0.0f };
 	glm::vec3 boundsMax{ 0.0f };
+
+	// The grid cells it covers: columns [cellX, cellX + cellsWide), rows [cellY, cellY + cellsHigh).
+	uint32_t  cellX     = 0;
+	uint32_t  cellY     = 0;
+	uint32_t  cellsWide = 0;
+	uint32_t  cellsHigh = 0;
 };
 
 // One regular grid over the whole map, displaced along z by the heightmap. Triangles are counter-clockwise
 // seen from above (+z).
 struct TerrainMesh
 {
-	std::vector<TerrainVertex> vertices;
+	std::vector<TerrainVertex> vertices;   // Row-major grid: columns west to east, rows north to south.
 	std::vector<uint32_t>      indices;
 	std::vector<TerrainChunk>  chunks;
+	uint32_t                   columns = 0; // Grid vertices per row.
+	uint32_t                   rows    = 0;
 };
 
 // maxVerticesPerSide caps the grid resolution (the heightmap is resampled if it is larger).
