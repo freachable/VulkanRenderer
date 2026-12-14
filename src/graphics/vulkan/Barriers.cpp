@@ -30,3 +30,20 @@ void transitionImage(vk::raii::CommandBuffer const& commandBuffer, vk::Image ima
 		.pImageMemoryBarriers    = &barrier
 	});
 }
+
+void memoryBarrier(vk::raii::CommandBuffer const& commandBuffer, MemoryDependency const& dependency)
+{
+	vk::MemoryBarrier2 barrier
+	{
+		.srcStageMask  = dependency.srcStage,
+		.srcAccessMask = dependency.srcAccess,
+		.dstStageMask  = dependency.dstStage,
+		.dstAccessMask = dependency.dstAccess
+	};
+
+	commandBuffer.pipelineBarrier2(vk::DependencyInfo
+	{
+		.memoryBarrierCount = 1,
+		.pMemoryBarriers    = &barrier
+	});
+}
