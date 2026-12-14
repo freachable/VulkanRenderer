@@ -100,11 +100,22 @@ def with_retries(download, what: str, attempts: int = 4):
             time.sleep(wait)
 
 
+# osmnx raises these when the area really has nothing of a kind. Any other error (server down,
+# an HTML error page instead of JSON) stops the script before it writes, so an older export survives.
+EMPTY_RESULT = ("No matching features", "No data elements")
+
+
+def is_empty_result(error) -> bool:
+    return any(text in str(error) for text in EMPTY_RESULT)
+
+
 def features(bbox, tags):
     try:
         return with_retries(lambda: ox.features_from_bbox(bbox, tags), str(tags))
-    except Exception as error:  # osmnx raises when nothing matches
-        print(f"  no features for {tags}: {str(error).splitlines()[0]}")
+    except Exception as error:
+        if not is_empty_result(error):
+            raise SystemExit(f"download of {tags} failed, nothing written: {str(error).splitlines()[0][:300]}")
+        print(f"  no features for {tags}")
         return None
 
 
@@ -116,7 +127,13 @@ def main() -> None:
     parser.add_argument("--heightmap-resolution", type=int, default=513)
     parser.add_argument("--albedo-resolution", type=int, default=2048)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--overpass-url", help="another Overpass server if the default one is busy or unreachable, "
+                                               "e.g. https://maps.mail.ru/osm/tools/overpass/api")
     args = parser.parse_args()
+
+    # p1_003: the default server (overpass-api.de) is sometimes unreachable; mirrors serve the same data.
+    if args.overpass_url:
+        ox.settings.overpass_url = args.overpass_url.rstrip("/")
 
     rng = random.Random(args.seed)
     west, south, east, north = args.bbox
@@ -185,7 +202,9 @@ def main() -> None:
             kind = kind[0] if isinstance(kind, list) else kind
             roads.append((row.geometry, ROAD_WIDTHS.get(kind, 4)))
     except Exception as error:
-        print(f"  no roads: {error}")
+        if not is_empty_result(error):
+            raise SystemExit(f"download of roads failed, nothing written: {str(error).splitlines()[0][:300]}")
+        print("  no roads in this area")
 
     # p1_003: albedo, drawn top-down with row 0 at the northern edge.
     res = args.albedo_resolution

@@ -57,7 +57,9 @@ python tools/osm_export.py --bbox W S E N --out assets/maps/<name> [--dem dem.ti
 ```
 
 `--bbox` is west south east north in degrees. Without `--dem` the terrain is flat. The public
-Overpass server is sometimes busy; the script retries.
+Overpass server is sometimes busy; the script retries. If it stays unreachable, use a mirror with
+`--overpass-url https://maps.mail.ru/osm/tools/overpass/api`. When a download fails, the script stops
+before it writes anything, so an earlier export stays as it was.
 
 ## Using a map in code
 
