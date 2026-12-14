@@ -7,6 +7,7 @@
 #include "graphics/vulkan/RenderContext.hpp"
 #include "graphics/vulkan/Vulkan.hpp"
 #include "graphics/vulkan/VulkanContext.hpp"
+#include "map/render/MapRenderer.hpp"
 #include "scene/Camera.hpp"
 
 // Owns the frame's structure (uniforms, depth buffer, phase order and the barriers between phases)
@@ -26,6 +27,8 @@ public:
 	void draw(Frame const& frame, Camera const& camera);
 	void onSwapchainRecreated(Swapchain const& swapchain);
 
+	MapRenderer const& getMap() const { return map; }
+
 private:
 	void beginRendering(Frame const& frame);
 
@@ -37,4 +40,5 @@ private:
 
 	// Declared last, so features are destroyed before the frame resources they use.
 	DemoMeshRenderer demo;
+	MapRenderer      map;  // p1_005
 };

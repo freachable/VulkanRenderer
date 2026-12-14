@@ -15,10 +15,20 @@ public:
 	glm::mat4 getProjection(float aspect) const;
 	glm::vec3 getPosition() const { return position; }
 
+	// Start pose, speed and clip planes for scenes larger than the demo mesh (e.g. the map, p1_005).
+	// The defaults below fit the demo mesh.
+	void lookAt(glm::vec3 newPosition, glm::vec3 target);
+	void setMoveSpeed(float unitsPerSecond) { moveSpeed = unitsPerSecond; }
+	void setClipRange(float nearDistance, float farDistance) { nearPlane = nearDistance; farPlane = farDistance; }
+
 private:
 	glm::vec3 getForward() const;
 
 	glm::vec3 position{ 2.0f, 2.0f, 2.0f };
 	float yaw   = glm::radians(-135.0f); // Around +Z; 0 looks along +X.
 	float pitch = glm::radians(-35.0f);  // Positive looks up.
+
+	float moveSpeed = 2.0f;   // Units per second.
+	float nearPlane = 0.1f;
+	float farPlane  = 100.0f;
 };

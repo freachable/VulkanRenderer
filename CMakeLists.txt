@@ -128,6 +128,8 @@ add_executable(${PROJECT_NAME}
   src/map/mesh/BuildingMesh.cpp
   src/map/mesh/BuildingExtrusion.cpp
   src/map/mesh/MeshConversion.cpp
+  src/map/culling/MapCulling.cpp
+  src/map/render/MapRenderer.cpp
 )
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
@@ -217,6 +219,7 @@ add_executable(MapCheck
   src/map/mesh/BuildingMesh.cpp
   src/map/mesh/BuildingExtrusion.cpp
   src/map/mesh/MeshConversion.cpp
+  src/map/culling/MapCulling.cpp
   src/map/export/ObjExport.cpp
   src/assets/ImageLoader.cpp
 )

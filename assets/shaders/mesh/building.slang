@@ -2,14 +2,8 @@
 // Buildings: the vertex buffer holds flat footprint triangles; the geometry shader extrudes them
 // into a roof plus one wall quad per outline edge. Faces are counter-clockwise seen from outside.
 
-struct SceneUniforms
-{
-    float4x4 viewProj;
-    float4   sunDirection;    // xyz: unit vector pointing towards the sun
-    float4   cameraPosition;
-};
-
-[[vk::binding(0, 0)]] ConstantBuffer<SceneUniforms> scene;
+// Set 0: the renderer's FrameUniforms (viewProj, sunDirection, ...).
+#include "common/frame.slang"
 
 struct VSInput
 {
@@ -51,7 +45,7 @@ GSInput vertMain(VSInput input)
 GSOutput makeVertex(float3 worldPosition, float3 normal, float3 color)
 {
     GSOutput v;
-    v.position = mul(scene.viewProj, float4(worldPosition, 1.0));
+    v.position = mul(frame.viewProj, float4(worldPosition, 1.0));
     v.normal = normal;
     v.color = color;
     return v;
@@ -101,7 +95,7 @@ void geomMain(triangle GSInput tri[3], inout TriangleStream<GSOutput> stream)
 float4 fragMain(GSOutput input) : SV_Target
 {
     float3 normal = normalize(input.normal);
-    float diffuse = saturate(dot(normal, scene.sunDirection.xyz));
+    float diffuse = saturate(dot(normal, frame.sunDirection.xyz));
     // Roofs slightly brighter than walls, so outlines read well from above.
     float roofBoost = normal.z > 0.9 ? 1.1 : 1.0;
     return float4(input.color * (0.3 + 0.7 * diffuse) * roofBoost, 1.0);

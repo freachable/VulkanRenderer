@@ -1,20 +1,24 @@
-// p1_005 to p1_008: checks the map loader, the terrain mesh, the building mesh and loadMapScene on the CPU,
+// p1_005 to p1_009: checks the map loader, terrain, buildings, loadMapScene and frustum culling on the CPU,
 // without a window or GPU. Run: MapCheck [map directory] [--obj out.obj]  (default: assets/maps/sample)
 // --obj also writes terrain and CPU-extruded buildings as an OBJ file for Blender or MeshLab.
 // Exit code 0 when all checks pass.
 
 #include "map/MapScene.hpp"
+#include "map/culling/MapCulling.hpp"
 #include "map/data/MapLoader.hpp"
 #include "map/export/ObjExport.hpp"
 #include "map/mesh/BuildingExtrusion.hpp"
 #include "map/mesh/MeshConversion.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <exception>
 #include <filesystem>
 #include <fstream>
 #include <string>
+
+#include <glm/gtc/matrix_transform.hpp>
 
 namespace
 {
@@ -182,6 +186,41 @@ namespace
 		check(facing, std::string(what) + " triangles are counter-clockwise seen from their normal side");
 	}
 
+	// p1_009: frustum culling of chunks and buildings, and merging of neighbouring draws.
+	void checkCulling(MapData const& map)
+	{
+		TerrainMesh const terrain = buildTerrainMesh(map);
+		BuildingMesh const buildings = buildBuildingMesh(map);
+		float const extent = std::max(map.size.x, map.size.y);
+		glm::mat4 const proj = glm::perspective(glm::radians(90.0f), 1.0f, 1.0f, 10.0f * extent);
+
+		auto cullFrom = [&](glm::vec3 eye, glm::vec3 target, glm::vec3 up, CullResult& chunks, CullResult& houses)
+		{
+			Frustum const frustum = Frustum::fromViewProjection(proj * glm::lookAt(eye, target, up));
+			cullTerrainChunks(frustum, terrain.chunks, chunks);
+			cullBuildings(frustum, buildings.buildings, houses);
+		};
+
+		CullResult chunks, houses;
+
+		// High above the center, looking down: everything is visible and merges into one draw each.
+		cullFrom({ 0.0f, 0.0f, 2.0f * extent }, { 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, chunks, houses);
+		check(chunks.visible == chunks.total && chunks.ranges.size() == 1, "culling: from above, all chunks visible in one draw");
+		check(houses.visible == houses.total && houses.ranges.size() <= 1, "culling: from above, all buildings visible in one draw");
+		check(chunks.ranges.empty() || chunks.ranges[0].count == terrain.indices.size(), "culling: one draw covers all terrain indices");
+
+		// Above the map, looking up: nothing is visible.
+		cullFrom({ 0.0f, 0.0f, 2.0f * extent }, { 0.0f, 0.0f, 3.0f * extent }, { 0.0f, 1.0f, 0.0f }, chunks, houses);
+		check(chunks.visible == 0 && houses.visible == 0 && chunks.ranges.empty(), "culling: looking away, nothing visible");
+
+		// At the center, looking east: the western chunks are culled.
+		cullFrom({ 0.0f, 0.0f, 100.0f }, { 1.0f, 0.0f, 100.0f }, { 0.0f, 0.0f, 1.0f }, chunks, houses);
+		check(chunks.visible > 0 && chunks.visible < chunks.total, "culling: looking east, only part of the terrain visible");
+
+		std::printf("culling:   looking east from the center, %u/%u chunks in %zu draws, %u/%u buildings in %zu draws\n",
+		            chunks.visible, chunks.total, chunks.ranges.size(), houses.visible, houses.total, houses.ranges.size());
+	}
+
 	// p1_001: readers reject other format versions.
 	void checkVersionRejected()
 	{
@@ -231,6 +270,7 @@ int main(int argc, char** argv)
 		checkTerrain(map);
 		checkBuildings(map);
 		checkVersionRejected();
+		checkCulling(map);
 
 		MapMesh const terrain   = terrainToMapMesh(buildTerrainMesh(map));
 		MapMesh const buildings = extrudeBuildings(map, buildBuildingMesh(map));

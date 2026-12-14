@@ -20,6 +20,9 @@ build\windows-debug\bin\VulkanRenderer.exe
 
 `VCPKG_ROOT` is the vcpkg that comes with Visual Studio (adjust the path for VS 2022), or your own clone.
 
+The app draws the map `assets/maps/sample`; set `VR_MAP=<name>` to draw `assets/maps/<name>` instead.
+Hold the right mouse button to look around, move with WASD, Q/E for down/up.
+
 **Linux:** run `devenv shell`, then `build` and `run` (see `devenv.nix`).
 
 ## Repository layout
@@ -61,7 +64,8 @@ src/map/
   data/                  MapData (types), MapLoader (map.json -> MapData), MapSampling (height, uv)
   mesh/                  TerrainMesh, BuildingMesh (geometry shader input), BuildingExtrusion (CPU),
                          MapMesh (types), MeshConversion (-> P4's MeshData)
-  culling/               Frustum (CPU frustum culling)
+  culling/               Frustum, MapCulling (CPU frustum culling, merged draw ranges)
+  render/                MapRenderer (draws the map in the renderer's opaque phase)
   export/                ObjExport (debug view in Blender; only linked into MapCheck)
 ```
 
@@ -74,6 +78,9 @@ Mesh    buildings(context, map.buildingMeshData);
 Texture albedo(context, loadImage(map.data.albedoPath));     // P4's Texture
 // P3: map.data.foliageAreas, sampleTerrainHeight(map.data, xy)
 ```
+
+The renderer already draws the map: `Renderer` owns a `MapRenderer` (like `DemoMeshRenderer`) and
+calls `map.recordOpaque()` in the opaque phase.
 
 ## Tests
 
@@ -102,9 +109,9 @@ the GitHub issue, e.g. `p1_001 (GitHub #5)`.
 | p1_002 | #6 | Sample map generator | Done (`tools/generate_sample_map.py`) |
 | p1_003 | #7 | OSM export script | Done, tested on Munich's old town; DEM input not tested yet |
 | p1_004 | #8 | One real map dataset | Area to be chosen with the team |
-| p1_005 | #9 | Integrate with the framework | Entry point `loadMapScene()` (`src/map/MapScene.hpp`) gives P4's `MeshData`; drawing waits for the geometry shader feature and multi-pipeline drawing |
+| p1_005 | #9 | Integrate with the framework | Done: `MapRenderer` hooked into the opaque phase (`src/map/render/`) |
 | p1_006 | #10 | Map loader | Done, checked by MapCheck |
-| p1_007 | #11 | Terrain mesh | Mesh and shader done, checked by MapCheck; not drawn yet (p1_005) |
-| p1_008 | #12 | Building extrusion (geometry shader) | Geometry shader path done; CPU extrusion (`src/map/mesh/BuildingExtrusion`) for drawing now, OBJ export (`src/map/export`) |
-| p1_009 | #13 | Backface + frustum culling (CPU) | `src/map/culling/Frustum.hpp` done; culling loop needs p1_005 |
+| p1_007 | #11 | Terrain mesh | Done: drawn with the albedo and sun lighting |
+| p1_008 | #12 | Building extrusion (geometry shader) | Done: drawn with the geometry shader; CPU extrusion (`src/map/mesh/BuildingExtrusion`) for the OBJ export |
+| p1_009 | #13 | Backface + frustum culling (CPU) | Done: back faces culled by the pipelines, chunks and buildings by `MapCulling` each frame, stats printed; checked by MapCheck |
 | p1_010 to p1_014 | #14 to #18 | GPU culling, shadows, Hi-Z, mesh shaders, terrain LOD | Not started |

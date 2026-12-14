@@ -55,6 +55,7 @@ Renderer::Renderer(VulkanContext const& context, RenderContext const& renderCont
 		.frameSetLayout = frameUniformSets.getLayout()
 	}
 	, demo(context, featureSetup)
+	, map(context, featureSetup, MapRenderer::defaultMapDirectory())
 {
 }
 
@@ -86,6 +87,7 @@ void Renderer::draw(Frame const& frame, Camera const& camera)
 
 	// This is the viking rendering, swap for everything else
 	demo.recordOpaque(featureFrame);
+	map.recordOpaque(featureFrame);
 	frame.commandBuffer.endRendering();
 }
 
