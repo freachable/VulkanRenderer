@@ -3,6 +3,7 @@
 // p1_005 (GitHub #9): draws the map in the renderer's opaque phase, like demo/DemoMeshRenderer.
 // p1_007: terrain with the albedo texture and sun lighting. p1_008: buildings extruded by the
 // geometry shader. p1_009: terrain chunks and buildings are frustum culled on the CPU each frame.
+// p1_014: each terrain chunk is drawn at a level of detail chosen by its distance (VR_LOD=0 turns it off).
 
 #include "graphics/gpu/Buffer.hpp"
 #include "graphics/gpu/Pipeline.hpp"
@@ -12,6 +13,7 @@
 #include "graphics/vulkan/VulkanContext.hpp"
 #include "map/MapScene.hpp"
 #include "map/culling/MapCulling.hpp"
+#include "map/mesh/TerrainLod.hpp"
 #include "scene/Camera.hpp"
 
 #include <chrono>
@@ -52,9 +54,13 @@ private:
 	Pipeline terrainPipeline;
 	Pipeline buildingPipeline;
 
+	// Declared before the terrain buffers: they are filled from it. Only its ranges are kept afterwards.
+	TerrainLod                terrainLod;
 	Buffer                    terrainVertices;
 	Buffer                    terrainIndices;
-	std::vector<TerrainChunk> terrainChunks;
+	std::vector<TerrainChunk> terrainChunks;       // Bounds for culling and LOD selection.
+	std::vector<TerrainChunk> terrainChunksFull;   // The same, with the index ranges of level 0 (LOD off).
+	bool                      useLod = true;
 
 	std::optional<Buffer>     buildingVertices; // Empty for a map without buildings.
 	std::vector<BuildingDraw> buildingDraws;
@@ -72,7 +78,7 @@ private:
 	// Reused every frame.
 	CullResult terrainCull;
 	CullResult buildingCull;
-	uint32_t   lastVisibleChunks    = ~0u;
+	uint32_t   lastTerrainDrawn     = ~0u;
 	uint32_t   lastVisibleBuildings = ~0u;
 	std::chrono::steady_clock::time_point lastStatsPrint{};
 };
