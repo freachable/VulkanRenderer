@@ -3,35 +3,24 @@
 
 #include "assets/AssetPaths.hpp"
 #include "graphics/gpu/Shader.hpp"
+#include "graphics/vulkan/Barriers.hpp"
+
+#define VRDX_IMPLEMENTATION
+#include <vk_radix_sort.h>
 
 #include <array>
-#include <filesystem>
-#include <iostream>
+#include <cstddef>
+#include <stdexcept>
 #include <utility>
 
 namespace
 {
-	vk::raii::DescriptorSetLayout createSet0Layout(VulkanContext const& context)
-	{
-		vk::DescriptorSetLayoutBinding binding
-		{
-			.binding         = 0,
-			.descriptorType  = vk::DescriptorType::eUniformBuffer,
-			.descriptorCount = 1,
-			.stageFlags      = vk::ShaderStageFlagBits::eCompute
-		};
-
-		return vk::raii::DescriptorSetLayout(context.getDevice(), vk::DescriptorSetLayoutCreateInfo
-		{
-			.bindingCount = 1,
-			.pBindings    = &binding
-		});
-	}
+	constexpr uint32_t kSet1BindingCount = 5;
 
 	vk::raii::DescriptorSetLayout createSet1Layout(VulkanContext const& context)
 	{
-		std::array<vk::DescriptorSetLayoutBinding, 7> bindings{};
-		for (uint32_t i = 0; i < bindings.size(); ++i)
+		std::array<vk::DescriptorSetLayoutBinding, kSet1BindingCount> bindings{};
+		for (uint32_t i = 0; i < kSet1BindingCount; ++i)
 		{
 			bindings[i] = vk::DescriptorSetLayoutBinding
 			{
@@ -49,143 +38,223 @@ namespace
 		});
 	}
 
-	vk::raii::Pipeline createComputePipeline(
-		VulkanContext const& context,
-		vk::PipelineLayout layout,
-		std::filesystem::path const& spvPath)
+	vk::raii::DescriptorPool createDescriptorPool(VulkanContext const& context)
 	{
-		Shader shader(context, spvPath, { { vk::ShaderStageFlagBits::eCompute, "computeMain" } });
-		vk::ComputePipelineCreateInfo info
+		vk::DescriptorPoolSize poolSize
 		{
-			.stage  = shader.getStage(vk::ShaderStageFlagBits::eCompute),
-			.layout = layout
+			.type            = vk::DescriptorType::eStorageBuffer,
+			.descriptorCount = kSet1BindingCount
 		};
-		return vk::raii::Pipeline(context.getDevice(), nullptr, info);
+
+		return vk::raii::DescriptorPool(context.getDevice(), vk::DescriptorPoolCreateInfo
+		{
+			.flags         = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
+			.maxSets       = 1,
+			.poolSizeCount = 1,
+			.pPoolSizes    = &poolSize
+		});
+	}
+
+	Pipeline createProjectPipeline(
+		VulkanContext const& context,
+		vk::DescriptorSetLayout frameSetLayout,
+		vk::DescriptorSetLayout set1Layout)
+	{
+		Shader shader(context, AssetPaths::getShader("splat/project"), {
+			{ vk::ShaderStageFlagBits::eCompute, "computeMain" }
+		});
+
+		std::array<vk::DescriptorSetLayout, 2> layouts = { frameSetLayout, set1Layout };
+		vk::PushConstantRange pushRange
+		{
+			.stageFlags = vk::ShaderStageFlagBits::eCompute,
+			.offset     = 0,
+			.size       = sizeof(SplatComputePushConstants)
+		};
+
+		return Pipeline::compute(context, shader, ComputePipelineConfig
+		{
+			.descriptorSetLayouts = layouts,
+			.pushConstants        = { &pushRange, 1 }
+		});
+	}
+
+	VrdxSorter createRadixSorter(VulkanContext const& context)
+	{
+		VrdxSorterCreateInfo createInfo
+		{
+			.physicalDevice = *context.getPhysicalDevice(),
+			.device         = *context.getDevice(),
+			.pipelineCache  = VK_NULL_HANDLE
+		};
+
+		VrdxSorter sorter = VK_NULL_HANDLE;
+		VkResult const res = vrdxCreateSorter(&createInfo, &sorter);
+		if (res != VK_SUCCESS || sorter == VK_NULL_HANDLE)
+		{
+			throw std::runtime_error("vrdxCreateSorter failed");
+		}
+		return sorter;
+	}
+
+	Buffer createSortStorageBuffer(VulkanContext const& context, VrdxSorter sorter, uint32_t maxGaussians)
+	{
+		VrdxSorterStorageRequirements req{};
+		vrdxGetSorterStorageRequirements(sorter, maxGaussians, VRDX_SORT_MODE_KEY_VALUE, &req);
+		return Buffer::forStorage(context, req.size);
 	}
 }
 
-SplatComputePipeline::SplatComputePipeline(VulkanContext const& context, uint32_t maxGaussians)
+SplatComputePipeline::SplatComputePipeline(VulkanContext const& context, vk::DescriptorSetLayout frameSetLayout, uint32_t maxGaussians)
 	: maxGaussians(maxGaussians)
-	, inputGaussians(StorageBuffer::createDeviceLocal(context, sizeof(Gaussian) * maxGaussians))
-	, projectedBuffer(StorageBuffer::createDeviceLocal(context, sizeof(ProjectedSplat2D) * maxGaussians))
-	, indirectBuffer(StorageBuffer::createDeviceLocal(context, sizeof(DrawIndirectCommand), vk::BufferUsageFlagBits::eIndirectBuffer))
-	, sortKeysA(StorageBuffer::createDeviceLocal(context, sizeof(uint32_t) * maxGaussians))
-	, sortKeysB(StorageBuffer::createDeviceLocal(context, sizeof(uint32_t) * maxGaussians))
-	, sortIndicesA(StorageBuffer::createDeviceLocal(context, sizeof(uint32_t) * maxGaussians))
-	, sortIndicesB(StorageBuffer::createDeviceLocal(context, sizeof(uint32_t) * maxGaussians))
-	, testUniformBuffer(Buffer::forUniform(context, sizeof(FrameUniforms)))
-	, set0Layout(createSet0Layout(context))
+	, inputGaussians(Buffer::forStorage(context, sizeof(Gaussian) * maxGaussians))
+	, projectedBuffer(Buffer::forStorage(context, sizeof(ProjectedSplat2D) * maxGaussians))
+	, indirectBuffer(Buffer::forStorage(context, sizeof(DrawIndirectCommand), vk::BufferUsageFlagBits::eIndirectBuffer))
+	, sortKeysBuffer(Buffer::forStorage(context, sizeof(uint32_t) * maxGaussians))
+	, sortValuesBuffer(Buffer::forStorage(context, sizeof(uint32_t) * maxGaussians))
+	, sortStorageBuffer(Buffer::forStorage(context, 256))
 	, set1Layout(createSet1Layout(context))
+	, descriptorPool(createDescriptorPool(context))
+	, projectPipeline(createProjectPipeline(context, frameSetLayout, *set1Layout))
+	, sorter(createRadixSorter(context))
 {
-	std::array<vk::DescriptorPoolSize, 2> poolSizes =
+	if (maxGaussians == 0)
 	{
-		vk::DescriptorPoolSize{ .type = vk::DescriptorType::eUniformBuffer, .descriptorCount = 1 },
-		vk::DescriptorPoolSize{ .type = vk::DescriptorType::eStorageBuffer, .descriptorCount = 7 }
-	};
-	descriptorPool = vk::raii::DescriptorPool(context.getDevice(), vk::DescriptorPoolCreateInfo
-	{
-		.flags         = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
-		.maxSets       = 2,
-		.poolSizeCount = static_cast<uint32_t>(poolSizes.size()),
-		.pPoolSizes    = poolSizes.data()
-	});
+		throw std::invalid_argument("SplatComputePipeline requires maxGaussians > 0");
+	}
 
-	std::array<vk::DescriptorSetLayout, 2> allocLayouts = { *set0Layout, *set1Layout };
-	auto sets = context.getDevice().allocateDescriptorSets(vk::DescriptorSetAllocateInfo
+	// Reallocate scratch storage to exact vk_radix_sort requirements now that `sorter` is created.
+	sortStorageBuffer = createSortStorageBuffer(context, sorter, maxGaussians);
+
+	vk::DescriptorSetAllocateInfo allocInfo
 	{
 		.descriptorPool     = *descriptorPool,
-		.descriptorSetCount = static_cast<uint32_t>(allocLayouts.size()),
-		.pSetLayouts        = allocLayouts.data()
-	});
-	set0TestDescriptor = std::move(sets[0]);
-	set1Descriptor     = std::move(sets[1]);
+		.descriptorSetCount = 1,
+		.pSetLayouts        = &*set1Layout
+	};
+	set1Descriptor = std::move(context.getDevice().allocateDescriptorSets(allocInfo).front());
 
-	vk::DescriptorBufferInfo uboInfo{ .buffer = *testUniformBuffer.getHandle(), .offset = 0, .range = sizeof(FrameUniforms) };
-	std::array<vk::DescriptorBufferInfo, 7> ssboInfos =
+	std::array<vk::DescriptorBufferInfo, kSet1BindingCount> bufferInfos =
 	{
-		vk::DescriptorBufferInfo{ .buffer = *inputGaussians.buffer,  .offset = 0, .range = inputGaussians.size },
-		vk::DescriptorBufferInfo{ .buffer = *projectedBuffer.buffer, .offset = 0, .range = projectedBuffer.size },
-		vk::DescriptorBufferInfo{ .buffer = *indirectBuffer.buffer,  .offset = 0, .range = indirectBuffer.size },
-		vk::DescriptorBufferInfo{ .buffer = *sortKeysA.buffer,       .offset = 0, .range = sortKeysA.size },
-		vk::DescriptorBufferInfo{ .buffer = *sortKeysB.buffer,       .offset = 0, .range = sortKeysB.size },
-		vk::DescriptorBufferInfo{ .buffer = *sortIndicesA.buffer,    .offset = 0, .range = sortIndicesA.size },
-		vk::DescriptorBufferInfo{ .buffer = *sortIndicesB.buffer,    .offset = 0, .range = sortIndicesB.size }
+		vk::DescriptorBufferInfo{ .buffer = *inputGaussians.getHandle(),   .offset = 0, .range = sizeof(Gaussian) * maxGaussians },
+		vk::DescriptorBufferInfo{ .buffer = *projectedBuffer.getHandle(),  .offset = 0, .range = sizeof(ProjectedSplat2D) * maxGaussians },
+		vk::DescriptorBufferInfo{ .buffer = *indirectBuffer.getHandle(),   .offset = 0, .range = sizeof(DrawIndirectCommand) },
+		vk::DescriptorBufferInfo{ .buffer = *sortKeysBuffer.getHandle(),   .offset = 0, .range = sizeof(uint32_t) * maxGaussians },
+		vk::DescriptorBufferInfo{ .buffer = *sortValuesBuffer.getHandle(), .offset = 0, .range = sizeof(uint32_t) * maxGaussians }
 	};
 
-	std::array<vk::WriteDescriptorSet, 8> writes{};
-	writes[0] = vk::WriteDescriptorSet
+	std::array<vk::WriteDescriptorSet, kSet1BindingCount> writes{};
+	for (uint32_t i = 0; i < kSet1BindingCount; ++i)
 	{
-		.dstSet          = *set0TestDescriptor,
-		.dstBinding      = 0,
-		.descriptorCount = 1,
-		.descriptorType  = vk::DescriptorType::eUniformBuffer,
-		.pBufferInfo     = &uboInfo
-	};
-	for (uint32_t i = 0; i < ssboInfos.size(); ++i)
-	{
-		writes[i + 1] = vk::WriteDescriptorSet
+		writes[i] = vk::WriteDescriptorSet
 		{
 			.dstSet          = *set1Descriptor,
 			.dstBinding      = i,
 			.descriptorCount = 1,
 			.descriptorType  = vk::DescriptorType::eStorageBuffer,
-			.pBufferInfo     = &ssboInfos[i]
+			.pBufferInfo     = &bufferInfos[i]
 		};
 	}
 	context.getDevice().updateDescriptorSets(writes, {});
-
-	vk::PushConstantRange pushRange
-	{
-		.stageFlags = vk::ShaderStageFlagBits::eCompute,
-		.offset     = 0,
-		.size       = sizeof(SplatComputePushConstants)
-	};
-	std::array<vk::DescriptorSetLayout, 2> setLayouts = { *set0Layout, *set1Layout };
-	pipelineLayout = vk::raii::PipelineLayout(context.getDevice(), vk::PipelineLayoutCreateInfo
-	{
-		.setLayoutCount         = static_cast<uint32_t>(setLayouts.size()),
-		.pSetLayouts            = setLayouts.data(),
-		.pushConstantRangeCount = 1,
-		.pPushConstantRanges    = &pushRange
-	});
-
-	projectPipeline = createComputePipeline(context, *pipelineLayout, AssetPaths::getShader("splat/project"));
 }
 
-void SplatComputePipeline::recordCompute(vk::raii::CommandBuffer const& cmd, vk::DescriptorSet set0Uniforms, uint32_t numGaussians) const
+SplatComputePipeline::~SplatComputePipeline()
 {
-	// Reset DrawIndirectCommand on GPU: vertexCount = 6, instanceCount = 0, firstVertex = 0, firstInstance = 0
-	DrawIndirectCommand resetCmd{};
-	cmd.updateBuffer<DrawIndirectCommand>(*indirectBuffer.buffer, 0, resetCmd);
-
-	computeMemoryBarrier(
-		cmd,
-		vk::PipelineStageFlagBits2::eTransfer,
-		vk::AccessFlagBits2::eTransferWrite,
-		vk::PipelineStageFlagBits2::eComputeShader,
-		vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderWrite);
-
-	std::array<vk::DescriptorSet, 2> sets = { set0Uniforms, *set1Descriptor };
-	cmd.bindDescriptorSets(vk::PipelineBindPoint::eCompute, *pipelineLayout, 0, sets, {});
-
-	SplatComputePushConstants pc{ .numGaussians = numGaussians };
-	cmd.pushConstants<SplatComputePushConstants>(*pipelineLayout, vk::ShaderStageFlagBits::eCompute, 0, pc);
-
-	uint32_t const groupCount = (numGaussians + 255) / 256;
-	cmd.bindPipeline(vk::PipelineBindPoint::eCompute, *projectPipeline);
-	cmd.dispatch(groupCount, 1, 1);
-
-	// Step 3 will invoke vk_radix_sort (vrdxCmdSort) here.
+	if (sorter != VK_NULL_HANDLE)
+	{
+		vrdxDestroySorter(sorter);
+		sorter = VK_NULL_HANDLE;
+	}
 }
 
-void SplatComputePipeline::runSelfTest(VulkanContext const& context) const
+void SplatComputePipeline::upload(VulkanContext const& context, std::span<Gaussian const> gaussians)
 {
+	if (gaussians.size() > maxGaussians)
+	{
+		throw std::invalid_argument("Gaussian upload count exceeds SplatComputePipeline capacity");
+	}
+
+	activeGaussianCount = static_cast<uint32_t>(gaussians.size());
+	if (activeGaussianCount == 0)
+	{
+		return;
+	}
+
+	std::span<std::byte const> const rawBytes(
+		reinterpret_cast<std::byte const*>(gaussians.data()),
+		gaussians.size_bytes());
+	Buffer staging = Buffer::forStaging(context, rawBytes);
+
 	context.immediateSubmit([&](vk::raii::CommandBuffer const& cmd)
 	{
-		recordCompute(cmd, *set0TestDescriptor, 256);
+		cmd.copyBuffer(*staging.getHandle(), *inputGaussians.getHandle(), vk::BufferCopy
+		{
+			.srcOffset = 0,
+			.dstOffset = 0,
+			.size      = rawBytes.size_bytes()
+		});
+	});
+}
+
+void SplatComputePipeline::recordCompute(FeatureFrame const& frame) const
+{
+	recordCompute(frame.commandBuffer, frame.frameSet, activeGaussianCount);
+}
+
+void SplatComputePipeline::recordCompute(vk::raii::CommandBuffer const& cmd, vk::DescriptorSet frameSet, uint32_t numGaussians) const
+{
+	// 1. Reset DrawIndirectCommand: vertexCount = 6, instanceCount = 0, firstVertex = 0, firstInstance = 0
+	DrawIndirectCommand const resetCmd{};
+	cmd.updateBuffer<DrawIndirectCommand>(*indirectBuffer.getHandle(), 0, resetCmd);
+
+	if (numGaussians == 0)
+	{
+		return;
+	}
+
+	memoryBarrier(cmd, MemoryDependency
+	{
+		.srcStage  = vk::PipelineStageFlagBits2::eTransfer,
+		.srcAccess = vk::AccessFlagBits2::eTransferWrite,
+		.dstStage  = vk::PipelineStageFlagBits2::eComputeShader,
+		.dstAccess = vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite
 	});
 
-	auto cmdReadback = StorageBuffer::readback<DrawIndirectCommand>(context, indirectBuffer, 1);
-	std::cout << "[P2 SelfTest] vertexCount=" << cmdReadback[0].vertexCount
-	          << " instanceCount=" << cmdReadback[0].instanceCount << "\n";
+	// 2. Projection, culling, SH0-3 evaluation, and atomic compaction
+	projectPipeline.bind(cmd);
+	std::array<vk::DescriptorSet, 2> sets = { frameSet, *set1Descriptor };
+	projectPipeline.bindDescriptorSets(cmd, sets, 0);
+
+	SplatComputePushConstants const pc{ .numGaussians = numGaussians };
+	cmd.pushConstants<SplatComputePushConstants>(*projectPipeline.getLayout(), vk::ShaderStageFlagBits::eCompute, 0, pc);
+
+	uint32_t const groupCount = (numGaussians + 255) / 256;
+	cmd.dispatch(groupCount, 1, 1);
+
+	// Synchronize project.slang writes before vrdxCmdSort copies indirectBuffer.instanceCount (transfer)
+	// and reads sortKeysBuffer / sortValuesBuffer (compute).
+	memoryBarrier(cmd, MemoryDependency
+	{
+		.srcStage  = vk::PipelineStageFlagBits2::eComputeShader,
+		.srcAccess = vk::AccessFlagBits2::eShaderStorageWrite,
+		.dstStage  = vk::PipelineStageFlagBits2::eTransfer | vk::PipelineStageFlagBits2::eComputeShader,
+		.dstAccess = vk::AccessFlagBits2::eTransferRead | vk::AccessFlagBits2::eShaderStorageRead
+	});
+
+	// 3. Indirect key-value GPU Radix Sort over surviving [0 .. instanceCount - 1] splats
+	VrdxSortInfo const sortInfo
+	{
+		.elementCount       = numGaussians,
+		.elementCountBuffer = *indirectBuffer.getHandle(),
+		.elementCountOffset = offsetof(DrawIndirectCommand, instanceCount),
+		.keysBuffer         = *sortKeysBuffer.getHandle(),
+		.keysOffset         = 0,
+		.valuesBuffer       = *sortValuesBuffer.getHandle(),
+		.valuesOffset       = 0,
+		.storageBuffer      = *sortStorageBuffer.getHandle(),
+		.storageOffset      = 0,
+		.queryPool          = VK_NULL_HANDLE,
+		.query              = 0
+	};
+	vrdxCmdSort(*cmd, sorter, &sortInfo);
 }
