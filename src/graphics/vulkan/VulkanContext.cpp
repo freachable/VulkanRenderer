@@ -239,6 +239,7 @@ bool VulkanContext::isDeviceSuitable(vk::raii::PhysicalDevice const& candidate) 
 		features.template get<vk::PhysicalDeviceFeatures2>().features.geometryShader &&
 		features.template get<vk::PhysicalDeviceFeatures2>().features.samplerAnisotropy &&
 		features.template get<vk::PhysicalDeviceVulkan11Features>().shaderDrawParameters &&
+		features.template get<vk::PhysicalDeviceVulkan13Features>().synchronization2 &&
 		features.template get<vk::PhysicalDeviceVulkan13Features>().dynamicRendering &&
 		features.template get<vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>().extendedDynamicState;
 

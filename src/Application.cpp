@@ -13,9 +13,10 @@ namespace
 
 	VulkanContext createVulkanContext(Window const& window)
 	{
-		constexpr std::array<char const*, 1> requiredDeviceExtensions =
+		constexpr std::array<char const*, 2> requiredDeviceExtensions =
 		{
-			vk::KHRSwapchainExtensionName
+			vk::KHRSwapchainExtensionName,
+			vk::KHRPushDescriptorExtensionName
 		};
 
 		return VulkanContext(VulkanContextConfig
