@@ -1,12 +1,12 @@
 #include "Application.hpp"
-//testing P2 stuff here:
-#include "splat/SplatTypes.h"
+#include "splat/compute/SplatComputeSelfTest.hpp"
 
 #include <cstdlib>
 #include <exception>
 #include <iostream>
+#include <string_view>
 
-int main()
+int main(int argc, char* argv[])
 {
 	if (Application::enableValidationLayers && std::getenv("VK_ADD_LAYER_PATH") == nullptr)
 	{
@@ -20,7 +20,14 @@ int main()
 	try
 	{
 		Application app;
-		app.run();
+		if (argc > 1 && std::string_view(argv[1]) == "--test-splat-compute")
+		{
+			splat::runComputeSelfTest(app.getVulkanContext());
+		}
+		else
+		{
+			app.run();
+		}
 	}
 	catch (const std::exception& e)
 	{

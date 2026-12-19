@@ -200,6 +200,17 @@ void VulkanContext::pickPhysicalDevice()
 {
 	std::vector<vk::raii::PhysicalDevice> physicalDevices = instance.enumeratePhysicalDevices();
 
+	// Prefer a discrete GPU when available; otherwise fall back to the first suitable device.
+	auto const discreteDevice = std::ranges::find_if(physicalDevices, [this](auto const& candidate)
+	{
+		return candidate.getProperties().deviceType == vk::PhysicalDeviceType::eDiscreteGpu && isDeviceSuitable(candidate);
+	});
+	if (discreteDevice != physicalDevices.end())
+	{
+		physicalDevice = *discreteDevice;
+		return;
+	}
+
 	auto const suitableDevice = std::ranges::find_if(physicalDevices, [this](auto const& candidate) { return isDeviceSuitable(candidate); });
 	if (suitableDevice == physicalDevices.end())
 	{

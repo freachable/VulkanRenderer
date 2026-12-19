@@ -25,6 +25,7 @@ public:
 	Application& operator=(Application&&) = delete;
 
 	void run();
+	VulkanContext const& getVulkanContext() const { return vulkanContext; }
 
 private:
 	void drawFrame();

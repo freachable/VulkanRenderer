@@ -60,8 +60,9 @@ namespace
 		vk::DescriptorSetLayout frameSetLayout,
 		vk::DescriptorSetLayout set1Layout)
 	{
+		// Single-entry Slang SPIR-V shaders emit OpEntryPoint named "main".
 		Shader shader(context, AssetPaths::getShader("splat/project"), {
-			{ vk::ShaderStageFlagBits::eCompute, "computeMain" }
+			{ vk::ShaderStageFlagBits::eCompute, "main" }
 		});
 
 		std::array<vk::DescriptorSetLayout, 2> layouts = { frameSetLayout, set1Layout };
