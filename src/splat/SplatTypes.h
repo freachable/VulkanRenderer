@@ -1,28 +1,35 @@
 #pragma once
 
+#include "graphics/renderer/FrameUniforms.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <glm/glm.hpp>
 
-#include "graphics/renderer/FrameUniforms.hpp"
-
-// Input 3D Gaussian
-// Assumes CPU loader has already activated opacity in [0, 1] and scale > 0.
-struct Gaussian3D
+// Input 3D Gaussian (256 bytes, std430).
+// Populated on CPU by P3's .ply loader with pre-activated opacity/scale and unit quaternion rotation.
+// Uploaded to GPU by P2's SplatComputePipeline::upload() into Set 1, Binding 0.
+struct Gaussian
 {
-	alignas(16) glm::vec4 posOpacity; // xyz = world position (Z-up), w = opacity
-	alignas(16) glm::vec4 scale;      // xyz = 3D scale, w = unused
-	alignas(16) glm::vec4 rot;        // xyzw = unit quaternion (x, y, z, w)
-	alignas(16) glm::vec4 color;      // rgb = SH0 base color, w = unused
+	glm::vec3 center;     // 12 B  (world pos, Z-up)
+	float     pad0;       // 4 B   (aligns rotation to 16 B)
+	glm::vec4 rotation;   // 16 B  (unit quaternion: x, y, z, w)
+	glm::vec3 scale;      // 12 B  (pre-activated exp scale)
+	float     opacity;    // 4 B   (pre-activated sigmoid opacity [0, 1])
+	glm::vec3 f_dc;       // 12 B  (SH band 0)
+	float     pad1;       // 4 B   (aligns f_rest to 16 B)
+	float     f_rest[45]; // 180 B (SH bands 1-3: 15 coeffs * 3 channels, interleaved RGB)
+	float     pad2[3];    // 12 B  (pads struct 244 B -> 256 B for std430 16-byte array stride)
 };
 
-// Output 2D projected Gaussian (written by project.slang, read by P3 billboard vertex/fragment shaders).
+// Output 2D projected Gaussian (64 bytes, std430).
+// Written by P2 project.slang, read by P3 billboard vertex/fragment shaders.
 struct ProjectedSplat2D
 {
-	alignas(16) glm::vec4 ndcCenterDepth; // xy = NDC center [-1, 1], z = NDC depth [0, 1], w = view-space depth
-	alignas(16) glm::vec4 axes;           // xy = major 3-sigma axis (NDC), zw = minor 3-sigma axis (NDC)
+	alignas(16) glm::vec4 ndcCenterDepth; // xy = NDC center [-1, 1], z = NDC depth [0, 1], w = positive view-space depth
+	alignas(16) glm::vec4 axes;           // xy = 3-sigma major axis (NDC), zw = 3-sigma minor axis (NDC)
 	alignas(16) glm::vec4 conicOpacity;   // xyz = inverse 2D covariance (a, b, c), w = opacity
-	alignas(16) glm::vec4 color;          // rgb = color, w = unused
+	alignas(16) glm::vec4 color;          // rgb = SH-evaluated RGB color, w = unused
 };
 
 // Matches VkDrawIndirectCommand (16 bytes).
@@ -35,15 +42,27 @@ struct DrawIndirectCommand
 	uint32_t firstInstance = 0;
 };
 
-// Small push constants for P2 compute dispatches.
+// Push constants for P2 compute dispatches.
 struct SplatComputePushConstants
 {
 	uint32_t numGaussians = 0;
-	uint32_t shift        = 0; // Radix sort bit offset: 0, 8, 16, 24
 };
 
-// Compile-time layout checks to guarantee std430 / Slang compatibility.
-static_assert(sizeof(Gaussian3D) == 64);
+// Compile-time layout checks to guarantee C++ <-> Slang std430 compatibility.
+static_assert(sizeof(Gaussian) == 256);
+static_assert(offsetof(Gaussian, center) == 0);
+static_assert(offsetof(Gaussian, rotation) == 16);
+static_assert(offsetof(Gaussian, scale) == 32);
+static_assert(offsetof(Gaussian, opacity) == 44);
+static_assert(offsetof(Gaussian, f_dc) == 48);
+static_assert(offsetof(Gaussian, f_rest) == 64);
+static_assert(offsetof(Gaussian, pad2) == 244);
+
 static_assert(sizeof(ProjectedSplat2D) == 64);
+static_assert(offsetof(ProjectedSplat2D, ndcCenterDepth) == 0);
+static_assert(offsetof(ProjectedSplat2D, axes) == 16);
+static_assert(offsetof(ProjectedSplat2D, conicOpacity) == 32);
+static_assert(offsetof(ProjectedSplat2D, color) == 48);
+
 static_assert(sizeof(DrawIndirectCommand) == 16);
 static_assert(offsetof(DrawIndirectCommand, instanceCount) == 4);

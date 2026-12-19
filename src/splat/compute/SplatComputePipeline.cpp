@@ -66,7 +66,7 @@ namespace
 
 SplatComputePipeline::SplatComputePipeline(VulkanContext const& context, uint32_t maxGaussians)
 	: maxGaussians(maxGaussians)
-	, inputGaussians(StorageBuffer::createDeviceLocal(context, sizeof(Gaussian3D) * maxGaussians))
+	, inputGaussians(StorageBuffer::createDeviceLocal(context, sizeof(Gaussian) * maxGaussians))
 	, projectedBuffer(StorageBuffer::createDeviceLocal(context, sizeof(ProjectedSplat2D) * maxGaussians))
 	, indirectBuffer(StorageBuffer::createDeviceLocal(context, sizeof(DrawIndirectCommand), vk::BufferUsageFlagBits::eIndirectBuffer))
 	, sortKeysA(StorageBuffer::createDeviceLocal(context, sizeof(uint32_t) * maxGaussians))
@@ -150,7 +150,6 @@ SplatComputePipeline::SplatComputePipeline(VulkanContext const& context, uint32_
 	});
 
 	projectPipeline = createComputePipeline(context, *pipelineLayout, AssetPaths::getShader("splat/project"));
-	sortPipeline    = createComputePipeline(context, *pipelineLayout, AssetPaths::getShader("splat/radix_sort"));
 }
 
 void SplatComputePipeline::recordCompute(vk::raii::CommandBuffer const& cmd, vk::DescriptorSet set0Uniforms, uint32_t numGaussians) const
@@ -169,23 +168,14 @@ void SplatComputePipeline::recordCompute(vk::raii::CommandBuffer const& cmd, vk:
 	std::array<vk::DescriptorSet, 2> sets = { set0Uniforms, *set1Descriptor };
 	cmd.bindDescriptorSets(vk::PipelineBindPoint::eCompute, *pipelineLayout, 0, sets, {});
 
-	SplatComputePushConstants pc{ .numGaussians = numGaussians, .shift = 0 };
+	SplatComputePushConstants pc{ .numGaussians = numGaussians };
 	cmd.pushConstants<SplatComputePushConstants>(*pipelineLayout, vk::ShaderStageFlagBits::eCompute, 0, pc);
 
 	uint32_t const groupCount = (numGaussians + 255) / 256;
 	cmd.bindPipeline(vk::PipelineBindPoint::eCompute, *projectPipeline);
 	cmd.dispatch(groupCount, 1, 1);
 
-	computeMemoryBarrier(
-		cmd,
-		vk::PipelineStageFlagBits2::eComputeShader,
-		vk::AccessFlagBits2::eShaderWrite,
-		vk::PipelineStageFlagBits2::eComputeShader,
-		vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderWrite);
-
-	// Step 5 will plug the 4 radix sort passes in here.
-	cmd.bindPipeline(vk::PipelineBindPoint::eCompute, *sortPipeline);
-	cmd.dispatch(1, 1, 1);
+	// Step 3 will invoke vk_radix_sort (vrdxCmdSort) here.
 }
 
 void SplatComputePipeline::runSelfTest(VulkanContext const& context) const

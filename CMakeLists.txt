@@ -169,7 +169,10 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
 # Shaders
 # ---------------------------------------------------------------------------
 set(SHADER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders")
-file(GLOB SHADER_INCLUDES CONFIGURE_DEPENDS "${SHADER_SOURCE_DIR}/common/*.slang")
+file(GLOB SHADER_INCLUDES CONFIGURE_DEPENDS
+  "${SHADER_SOURCE_DIR}/common/*.slang"
+  "${SHADER_SOURCE_DIR}/splat/splat_types.slang"
+)
 set(SHADER_OUTPUTS "")
 
 function(add_slang_shader NAME)
@@ -201,7 +204,6 @@ endfunction()
 
 add_slang_shader(shader)
 add_slang_shader(splat/project ENTRIES computeMain)
-add_slang_shader(splat/radix_sort ENTRIES computeMain)
 
 add_custom_target(Shaders DEPENDS ${SHADER_OUTPUTS})
 add_dependencies(${PROJECT_NAME} Shaders)
