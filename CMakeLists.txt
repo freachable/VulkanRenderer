@@ -86,7 +86,6 @@ else()
   set(RUNTIME_DIR "${CMAKE_BINARY_DIR}/bin")
 endif()
 set(SHADER_DIR "${RUNTIME_DIR}/shaders")
-set(SHADER_SPV "${SHADER_DIR}/shader.spv")
 
 # ---------------------------------------------------------------------------
 # Application
@@ -114,13 +113,25 @@ add_executable(${PROJECT_NAME}
   src/graphics/gpu/DepthBuffer.cpp
   src/graphics/gpu/Mesh.cpp
   src/graphics/gpu/Shader.cpp
-  src/graphics/gpu/GraphicsPipeline.cpp
+  src/graphics/gpu/Pipeline.cpp
 
   src/graphics/renderer/Renderer.cpp
-  src/graphics/renderer/FrameResources.cpp
+# Fish: kept P2 SplatComputePipeline alongside master's FrameUniformSets and DemoMeshRenderer
+  src/graphics/renderer/FrameUniformSets.cpp
 
-  # P2 Gaussian Splatting Compute Core
+  src/demo/DemoMeshRenderer.cpp
+
   src/splat/compute/SplatComputePipeline.cpp
+# <<<<<<< HEAD
+#   src/graphics/renderer/FrameResources.cpp
+#
+#   # P2 Gaussian Splatting Compute Core
+#   src/splat/compute/SplatComputePipeline.cpp
+# =======
+#   src/graphics/renderer/FrameUniformSets.cpp
+#
+#   src/demo/DemoMeshRenderer.cpp
+# >>>>>>> master
 )
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
@@ -156,71 +167,90 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
 # ---------------------------------------------------------------------------
 # Shaders
 # ---------------------------------------------------------------------------
-function(add_slang_shader_target TARGET)
-  cmake_parse_arguments(SHADER "" "OUTPUT" "SOURCES" ${ARGN})
+set(SHADER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders")
+file(GLOB SHADER_INCLUDES CONFIGURE_DEPENDS "${SHADER_SOURCE_DIR}/common/*.slang")
+set(SHADER_OUTPUTS "")
 
-  if(NOT SHADER_SOURCES)
-    message(FATAL_ERROR "No Slang shader sources provided")
+function(add_slang_shader NAME)
+  cmake_parse_arguments(SHADER "" "" "ENTRIES" ${ARGN})
+  if(NOT SHADER_ENTRIES)
+    set(SHADER_ENTRIES vertMain fragMain)
   endif()
 
-  get_filename_component(SHADER_OUTPUT_DIR "${SHADER_OUTPUT}" DIRECTORY)
+  set(ENTRY_ARGS "")
+  foreach(ENTRY IN LISTS SHADER_ENTRIES)
+    list(APPEND ENTRY_ARGS -entry ${ENTRY})
+  endforeach()
+
+  set(SOURCE "${SHADER_SOURCE_DIR}/${NAME}.slang")
+  set(OUTPUT "${SHADER_DIR}/${NAME}.spv")
+  get_filename_component(OUTPUT_DIR "${OUTPUT}" DIRECTORY)
 
   add_custom_command(
-    OUTPUT "${SHADER_OUTPUT}"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${SHADER_OUTPUT_DIR}"
-    COMMAND "${SLANGC_EXECUTABLE}"
-            ${SHADER_SOURCES}
-            -entry vertMain
-            -entry fragMain
-            -o "${SHADER_OUTPUT}"
-    DEPENDS ${SHADER_SOURCES}
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    COMMENT "Compiling Slang shaders"
+    OUTPUT "${OUTPUT}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${OUTPUT_DIR}"
+    COMMAND "${SLANGC_EXECUTABLE}" "${SOURCE}" ${ENTRY_ARGS} -I "${SHADER_SOURCE_DIR}" -o "${OUTPUT}"
+    DEPENDS "${SOURCE}" ${SHADER_INCLUDES}
+    COMMENT "Compiling shader ${NAME}"
     VERBATIM
   )
 
-  add_custom_target(${TARGET} DEPENDS "${SHADER_OUTPUT}")
+  set(SHADER_OUTPUTS ${SHADER_OUTPUTS} "${OUTPUT}" PARENT_SCOPE)
 endfunction()
 
-# P2 stuff:
-function(add_slang_compute_target TARGET)
-  cmake_parse_arguments(SHADER "" "OUTPUT;ENTRY" "SOURCE" ${ARGN})
-  if(NOT SHADER_ENTRY)
-    set(SHADER_ENTRY "computeMain")
-  endif()
+# Fish: use master's add_slang_shader for both graphics and P2 compute shaders
+add_slang_shader(shader)
+add_slang_shader(splat/project ENTRIES computeMain)
+add_slang_shader(splat/radix_sort ENTRIES computeMain)
 
-  get_filename_component(SHADER_OUTPUT_DIR "${SHADER_OUTPUT}" DIRECTORY)
-
-  add_custom_command(
-    OUTPUT "${SHADER_OUTPUT}"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${SHADER_OUTPUT_DIR}"
-    COMMAND "${SLANGC_EXECUTABLE}"
-            ${SHADER_SOURCE}
-            -stage compute
-            -entry "${SHADER_ENTRY}"
-            -o "${SHADER_OUTPUT}"
-    DEPENDS ${SHADER_SOURCE}
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    COMMENT "Compiling compute shader ${SHADER_SOURCE}"
-    VERBATIM
-  )
-
-  add_custom_target(${TARGET} DEPENDS "${SHADER_OUTPUT}")
-endfunction()
-
-add_slang_compute_target(SplatProjectShader 
-  SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/splat/project.slang"
-  OUTPUT "${SHADER_DIR}/splat/project.spv" # update later
-)
-add_slang_compute_target(SplatRadixSortShader
-  SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/splat/radix_sort.slang"
-  OUTPUT "${SHADER_DIR}/splat/radix_sort.spv" # update later
-)
-add_dependencies(${PROJECT_NAME} SplatProjectShader SplatRadixSortShader)
-# P2 stuff-end
-
-add_slang_shader_target(VulkanRendererShaders
-  SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/shader.slang"
-  OUTPUT  "${SHADER_SPV}"
-)
-add_dependencies(${PROJECT_NAME} VulkanRendererShaders)
+add_custom_target(Shaders DEPENDS ${SHADER_OUTPUTS})
+add_dependencies(${PROJECT_NAME} Shaders)
+# <<<<<<< HEAD
+# # P2 stuff:
+# function(add_slang_compute_target TARGET)
+#   cmake_parse_arguments(SHADER "" "OUTPUT;ENTRY" "SOURCE" ${ARGN})
+#   if(NOT SHADER_ENTRY)
+#     set(SHADER_ENTRY "computeMain")
+#   endif()
+#
+#   get_filename_component(SHADER_OUTPUT_DIR "${SHADER_OUTPUT}" DIRECTORY)
+#
+#   add_custom_command(
+#     OUTPUT "${SHADER_OUTPUT}"
+#     COMMAND "${CMAKE_COMMAND}" -E make_directory "${SHADER_OUTPUT_DIR}"
+#     COMMAND "${SLANGC_EXECUTABLE}"
+#             ${SHADER_SOURCE}
+#             -stage compute
+#             -entry "${SHADER_ENTRY}"
+#             -o "${SHADER_OUTPUT}"
+#     DEPENDS ${SHADER_SOURCE}
+#     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+#     COMMENT "Compiling compute shader ${SHADER_SOURCE}"
+#     VERBATIM
+#   )
+#
+#   add_custom_target(${TARGET} DEPENDS "${SHADER_OUTPUT}")
+# endfunction()
+#
+# add_slang_compute_target(SplatProjectShader 
+#   SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/splat/project.slang"
+#   OUTPUT "${SHADER_DIR}/splat/project.spv" # update later
+# )
+# add_slang_compute_target(SplatRadixSortShader
+#   SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/splat/radix_sort.slang"
+#   OUTPUT "${SHADER_DIR}/splat/radix_sort.spv" # update later
+# )
+# add_dependencies(${PROJECT_NAME} SplatProjectShader SplatRadixSortShader)
+# # P2 stuff-end
+#
+# add_slang_shader_target(VulkanRendererShaders
+#   SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/shader.slang"
+#   OUTPUT  "${SHADER_SPV}"
+# )
+# add_dependencies(${PROJECT_NAME} VulkanRendererShaders)
+# =======
+# add_slang_shader(shader)
+#
+# add_custom_target(Shaders DEPENDS ${SHADER_OUTPUTS})
+# add_dependencies(${PROJECT_NAME} Shaders)
+# >>>>>>> master

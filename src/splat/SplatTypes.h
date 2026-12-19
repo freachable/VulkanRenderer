@@ -4,15 +4,18 @@
 #include <cstdint>
 #include <glm/glm.hpp>
 
-// Matches UniformBufferObject in src/graphics/renderer/FrameResources.hpp
-struct FrameUniforms
-{
-	alignas(16) glm::mat4 model;
-	alignas(16) glm::mat4 view;
-	alignas(16) glm::mat4 proj;
-	alignas(16) glm::vec3 cameraPos;      // World space.
-	alignas(16) glm::vec4 viewportParams; // x = width, y = height (pixels), z = focal_x, w = focal_y (pixels).
-};
+// Fish: use shared FrameUniforms from master instead of duplicating it
+#include "graphics/renderer/FrameUniforms.hpp"
+
+// // Matches UniformBufferObject in src/graphics/renderer/FrameResources.hpp
+// struct FrameUniforms
+// {
+// 	alignas(16) glm::mat4 model;
+// 	alignas(16) glm::mat4 view;
+// 	alignas(16) glm::mat4 proj;
+// 	alignas(16) glm::vec3 cameraPos;      // World space.
+// 	alignas(16) glm::vec4 viewportParams; // x = width, y = height (pixels), z = focal_x, w = focal_y (pixels).
+// };
 
 // Input 3D Gaussian
 // Assumes CPU loader has already activated opacity in [0, 1] and scale > 0.
