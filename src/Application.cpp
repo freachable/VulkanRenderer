@@ -1,11 +1,16 @@
 #include "Application.hpp"
+#include "assets/AssetPaths.hpp"
+#include "splat/compute/SplatComputeSelfTest.hpp"
 #include "ui/StatsPanel.hpp"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <iostream>
 #include <optional>
+#include <string>
 
 namespace
 {
@@ -15,9 +20,10 @@ namespace
 
 	VulkanContext createVulkanContext(Window const& window)
 	{
-		constexpr std::array<char const*, 1> requiredDeviceExtensions =
+		constexpr std::array<char const*, 2> requiredDeviceExtensions =
 		{
-			vk::KHRSwapchainExtensionName
+			vk::KHRSwapchainExtensionName,
+			vk::KHRPushDescriptorExtensionName  // vk_radix_sort (splat depth sort)
 		};
 
 		return VulkanContext(VulkanContextConfig
@@ -43,25 +49,110 @@ namespace
 	}
 
 	// Above the map's south-west corner, looking at its center, with speed and clip planes for its size.
+	// South-west of the center and above the roofs, looking at the center (where the splats stand).
+	// Relative to the map's size and lowest ground: on the sample map (1024 m, ground from about 4.1 m) it is
+	// (-272.5, -246.4, 120.7).
 	void placeCameraOverMap(Camera& camera, MapScene const& map)
 	{
 		glm::vec2 const size   = map.data.size;
 		float const     extent = std::max(size.x, size.y);
 		float const     top    = highestPoint(map);
 
-		camera.lookAt({ -0.45f * size.x, -0.45f * size.y, top + 0.35f * extent }, { 0.0f, 0.0f, top * 0.25f });
+		std::vector<float> const& heights = map.data.heightField.heights;
+		float const ground = heights.empty() ? 0.0f : *std::ranges::min_element(heights);
+
+		glm::vec3 const position(-0.26611f * size.x, -0.24063f * size.y, ground + 0.11386f * extent);
+		camera.lookAt(position, { 0.0f, 0.0f, top * 0.25f });
 		camera.setMoveSpeed(extent / 10.0f);
 		camera.setClipRange(0.5f, 4.0f * extent);
+	}
+
+	// From above and to the side, far enough that the whole cloud fits in the field of view.
+	void placeCameraOverSplats(Camera& camera, splat::SplatBounds const& bounds)
+	{
+		glm::vec3 const center   = 0.5f * (bounds.min + bounds.max);
+		float const     radius   = std::max(0.1f, 0.5f * glm::length(bounds.max - bounds.min));
+		float const     distance = 1.15f * radius / std::sin(glm::radians(22.5f));
+
+		camera.lookAt(center + glm::normalize(glm::vec3(1.0f, 1.0f, 0.7f)) * distance, center);
+		camera.setMoveSpeed(radius / 2.0f);
+		camera.setClipRange(0.01f * distance, 4.0f * distance);
+	}
+
+	// Moves the cloud so that it stands on the terrain at the map's center: the middle of its bounds
+	// over (0, 0), the bottom of its bounds on the ground there.
+	void placeOnMap(splat::LoadedSplatCloud& cloud, MapScene const& map)
+	{
+		if (!cloud.bounds.valid)
+		{
+			return;
+		}
+
+		glm::vec2 const center = 0.5f * (glm::vec2(cloud.bounds.min) + glm::vec2(cloud.bounds.max));
+		float const     ground = sampleTerrainHeight(map.data, { 0.0f, 0.0f });
+		glm::vec3 const offset(-center, ground - cloud.bounds.min.z);
+
+		for (Gaussian& g : cloud.gaussians)
+		{
+			g.center += offset;
+		}
+		cloud.bounds.min += offset;
+		cloud.bounds.max += offset;
+	}
+
+	// The --splat file, else the default file if there is one, else the synthetic cloud of random splats
+	// (no file needed); placed on the map.
+	splat::LoadedSplatCloud loadSplats(ApplicationConfig const& config, MapScene const& map)
+	{
+		if (!config.loadSplats)
+		{
+			return {};
+		}
+
+		std::filesystem::path const path = config.splatPath.value_or(AssetPaths::defaultGaussianPath());
+
+		splat::LoadedSplatCloud cloud;
+		std::string source;
+		if (config.splatPath || std::filesystem::exists(path))
+		{
+			cloud  = splat::loadPly(path, config.splatLoad);
+			source = path.string();
+		}
+		else
+		{
+			cloud.gaussians = splat::generateRandomSplats();
+			source          = "the synthetic cloud (no .ply at " + path.string() + ")";
+
+			// Its 80 m would be a speck on a map of a kilometer: scale it to a third of the map's size.
+			splat::SplatBounds const bounds = splat::computeBounds(cloud.gaussians);
+			glm::vec3 const extent = bounds.max - bounds.min;
+			float const     scale  = std::max(map.data.size.x, map.data.size.y) / 3.0f
+			                       / std::max({ extent.x, extent.y, extent.z });
+			for (Gaussian& g : cloud.gaussians)
+			{
+				g.center *= scale;
+				g.scale  *= scale;
+			}
+			cloud.bounds = splat::computeBounds(cloud.gaussians);
+		}
+		placeOnMap(cloud, map);
+
+		glm::vec3 const size = cloud.bounds.max - cloud.bounds.min;
+		std::cout << "[Splat] " << cloud.gaussians.size() << " gaussians from " << source
+		          << ", " << size.x << " x " << size.y << " x " << size.z << " m, placed at the map's center\n";
+		return cloud;
 	}
 }
 
 Application::Application(ApplicationConfig const& config)
 	: map(loadMapScene(config.mapDirectory))
+	, splats(loadSplats(config, map))
 	, window({ .width = WIDTH, .height = HEIGHT, .title = "Vulkan" })
 	, ui(window)
 	, vulkanContext(createVulkanContext(window))
 	, renderContext(createRenderContext(vulkanContext, window))
-	, renderer(vulkanContext, renderContext, ui, { .map = map, .mapConfig = config.mapConfig })
+	, renderer(vulkanContext, renderContext, ui,
+	           { .map = map, .mapConfig = config.mapConfig, .splats = splats.gaussians, .drawMap = config.drawMap })
 {
 	// The renderer only gets a const RenderContext, so the callback is wired up here.
 	renderContext.setOnSwapchainRecreated([this](Swapchain const& swapchain)
@@ -69,7 +160,18 @@ Application::Application(ApplicationConfig const& config)
 		renderer.onSwapchainRecreated(swapchain);
 	});
 
-	placeCameraOverMap(camera, map);
+	if (!config.drawMap && splats.bounds.valid)
+	{
+		placeCameraOverSplats(camera, splats.bounds);
+	}
+	else
+	{
+		placeCameraOverMap(camera, map);
+	}
+
+	// The renderer has uploaded them.
+	splats.gaussians.clear();
+	splats.gaussians.shrink_to_fit();
 }
 
 void Application::run()

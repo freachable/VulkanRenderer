@@ -18,9 +18,19 @@ std::filesystem::path AssetPaths::getMap(std::string_view name)
 	return resolve(std::filesystem::path(VR_ASSET_DIR) / "maps" / name);
 }
 
+std::filesystem::path AssetPaths::getGaussian(std::string_view name)
+{
+	return resolve(std::filesystem::path(VR_ASSET_DIR) / "gaussians" / name);
+}
+
 std::filesystem::path AssetPaths::getShader(std::string_view name)
 {
 	return resolve(std::filesystem::path(VR_SHADER_DIR) / (std::string(name) + ".spv"));
+}
+
+std::filesystem::path AssetPaths::defaultGaussianPath()
+{
+	return std::filesystem::path(VR_ASSET_DIR) / "gaussians" / "scene.ply";
 }
 
 std::filesystem::path AssetPaths::resolve(std::filesystem::path const& path)

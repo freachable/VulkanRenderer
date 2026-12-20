@@ -19,6 +19,15 @@ find_package(tinyobjloader CONFIG REQUIRED)
 find_package(Stb REQUIRED)
 find_package(Vulkan 1.4 REQUIRED)
 
+# vulkan_radix_sort (GPU radix sort of the splats by depth) is not in vcpkg, so it is fetched from GitHub.
+include(FetchContent)
+FetchContent_Declare(
+  vulkan_radix_sort
+  GIT_REPOSITORY https://github.com/jaesung-cs/vulkan_radix_sort.git
+  GIT_TAG        v0.6.0
+)
+FetchContent_MakeAvailable(vulkan_radix_sort)
+
 # slangc comes from the vcpkg "shader-slang" host dependency. The hint makes
 # sure it wins over a Vulkan SDK or distro copy that might also be on PATH.
 find_program(SLANGC_EXECUTABLE slangc
@@ -145,6 +154,17 @@ target_link_libraries(Map
 )
 
 # ---------------------------------------------------------------------------
+# Splat module on the CPU: PLY loading; no Vulkan.
+# splat/compute and splat/render (the GPU part) are compiled into the application.
+# ---------------------------------------------------------------------------
+add_library(Splat STATIC
+  src/splat/io/PlyLoader.cpp
+)
+target_link_libraries(Splat
+  PUBLIC  ProjectSettings glm::glm
+)
+
+# ---------------------------------------------------------------------------
 # Application
 # ---------------------------------------------------------------------------
 add_executable(${PROJECT_NAME}
@@ -174,6 +194,11 @@ add_executable(${PROJECT_NAME}
 
   src/map/render/MapRenderer.cpp
 
+  src/splat/compute/SplatComputePipeline.cpp
+  src/splat/compute/SplatComputeSelfTest.cpp
+  src/splat/render/SplatRenderer.cpp
+  src/splat/render/SplatRenderSelfTest.cpp
+
   src/ui/UiContext.cpp
   src/ui/StatsPanel.cpp
   src/ui/render/UiRenderer.cpp
@@ -189,10 +214,12 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
   ProjectSettings
   Assets
   Map
+  Splat
   Vulkan::cppm
   glfw
   glm::glm
   imgui::imgui   # with the GLFW and Vulkan backends (vcpkg features glfw-binding, vulkan-binding)
+  vk_radix_sort
 )
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE
@@ -206,7 +233,10 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
 # Shaders
 # ---------------------------------------------------------------------------
 set(SHADER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders")
-file(GLOB SHADER_INCLUDES CONFIGURE_DEPENDS "${SHADER_SOURCE_DIR}/common/*.slang")
+file(GLOB SHADER_INCLUDES CONFIGURE_DEPENDS
+  "${SHADER_SOURCE_DIR}/common/*.slang"
+  "${SHADER_SOURCE_DIR}/splat/splat_types.slang"
+)
 set(SHADER_OUTPUTS "")
 
 function(add_slang_shader NAME)
@@ -240,16 +270,26 @@ endfunction()
 add_slang_shader(map/terrain)
 add_slang_shader(map/building ENTRIES vertMain geomMain fragMain)
 
+# Splat shaders, loaded as AssetPaths::getShader("splat/project") and "splat/render".
+add_slang_shader(splat/project ENTRIES computeMain)
+add_slang_shader(splat/render)
+
 add_custom_target(Shaders DEPENDS ${SHADER_OUTPUTS})
 add_dependencies(${PROJECT_NAME} Shaders)
 
 # ---------------------------------------------------------------------------
-# CPU checks of the map module, no window or GPU needed.
-# Run with `ctest --test-dir build/windows-debug` or bin/MapCheck [map directory].
+# CPU checks of the map and splat modules, no window or GPU needed.
+# Run with `ctest --test-dir build/windows-debug`, bin/MapCheck [map directory] or bin/SplatCheck [file.ply].
+# The GPU parts of the splats are checked by VulkanRenderer --test-splat-compute / --test-splat-render.
 # ---------------------------------------------------------------------------
 add_executable(MapCheck tests/MapCheck.cpp)
 set_target_properties(MapCheck PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${RUNTIME_DIR}")
 target_link_libraries(MapCheck PRIVATE Map)
 
+add_executable(SplatCheck tests/SplatCheck.cpp)
+set_target_properties(SplatCheck PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${RUNTIME_DIR}")
+target_link_libraries(SplatCheck PRIVATE Splat)
+
 enable_testing()
 add_test(NAME MapCheck COMMAND MapCheck)
+add_test(NAME SplatCheck COMMAND SplatCheck)

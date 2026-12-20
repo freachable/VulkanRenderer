@@ -89,3 +89,6 @@ cache/
 
 # Wavefront meshes are assets, not object files
 !assets/**/*.obj
+
+# Gaussian splat scenes are large; get them separately (assets/gaussians/scene.ply)
+*.ply

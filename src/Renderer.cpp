@@ -14,14 +14,14 @@ namespace
 	{
 		.srcStage  = vk::PipelineStageFlagBits2::eDrawIndirect | vk::PipelineStageFlagBits2::eVertexShader | vk::PipelineStageFlagBits2::eFragmentShader,
 		.srcAccess = vk::AccessFlagBits2::eNone,
-		.dstStage  = vk::PipelineStageFlagBits2::eComputeShader,
+		.dstStage  = vk::PipelineStageFlagBits2::eTransfer | vk::PipelineStageFlagBits2::eComputeShader,
 		.dstAccess = vk::AccessFlagBits2::eNone
 	};
 
 	constexpr MemoryDependency computeWritesBeforeGraphics
 	{
-		.srcStage  = vk::PipelineStageFlagBits2::eComputeShader,
-		.srcAccess = vk::AccessFlagBits2::eShaderStorageWrite,
+		.srcStage  = vk::PipelineStageFlagBits2::eTransfer | vk::PipelineStageFlagBits2::eComputeShader,
+		.srcAccess = vk::AccessFlagBits2::eTransferWrite | vk::AccessFlagBits2::eShaderStorageWrite,
 		.dstStage  = vk::PipelineStageFlagBits2::eDrawIndirect | vk::PipelineStageFlagBits2::eVertexShader | vk::PipelineStageFlagBits2::eFragmentShader,
 		.dstAccess = vk::AccessFlagBits2::eIndirectCommandRead | vk::AccessFlagBits2::eShaderStorageRead
 	};
@@ -59,7 +59,10 @@ Renderer::Renderer(VulkanContext const& context, RenderContext const& renderCont
 		.frameSetLayout = frameUniformSets.getLayout()
 	}
 	, map(context, featureSetup, scene.map, scene.mapConfig)
+	, splats(context, featureSetup, scene.splats)
 	, ui(context, featureSetup, uiContext)
+	, drawMap(scene.drawMap)
+	, drawSplats(scene.drawSplats)
 {
 }
 
@@ -87,19 +90,30 @@ void Renderer::draw(Frame const& frame, Camera const& camera)
 
 	auto const frameScope = profiler.scope(featureFrame, "Frame");
 
-	// Compute pass: nothing yet (splat projection and sort go here, P2).
+	// Compute pass: splat projection and depth sort.
 	memoryBarrier(frame.commandBuffer, previousFrameReadsBeforeCompute);
+	if (drawSplats)
+	{
+		auto const scope = profiler.scope(featureFrame, "Splats (compute)");
+		splats.recordCompute(featureFrame);
+	}
 	memoryBarrier(frame.commandBuffer, computeWritesBeforeGraphics);
 
 	beginRendering(frame);
 
 	// Opaque: depth test + write.
+	if (drawMap)
 	{
 		auto const scope = profiler.scope(featureFrame, "Map");
 		map.recordOpaque(featureFrame);
 	}
 
-	// Blended, after every opaque draw: nothing yet (splat billboards go here, P3).
+	// Blended, after every opaque draw: depth test, no depth write.
+	if (drawSplats)
+	{
+		auto const scope = profiler.scope(featureFrame, "Splats");
+		splats.recordBlended(featureFrame);
+	}
 
 	// Overlay, last: over everything, no depth.
 	{
@@ -174,6 +188,10 @@ void Renderer::buildUi()
 	ImGui::SetNextWindowPos({ 10.0f, 80.0f }, ImGuiCond_FirstUseEver);
 	ImGui::Begin("Renderer", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
 
+	ImGui::Checkbox("Draw map", &drawMap);
+	ImGui::SameLine();
+	ImGui::Checkbox("Draw splats", &drawSplats);
+
 	if (ImGui::CollapsingHeader("Timings", ImGuiTreeNodeFlags_DefaultOpen))
 	{
 		buildTimingsTable();
@@ -182,6 +200,11 @@ void Renderer::buildUi()
 	if (ImGui::CollapsingHeader("Map", ImGuiTreeNodeFlags_DefaultOpen))
 	{
 		map.buildUi();
+	}
+
+	if (ImGui::CollapsingHeader("Splats", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		splats.buildUi();
 	}
 
 	ImGui::End();

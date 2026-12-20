@@ -2,7 +2,7 @@
 
 > Sketch by P1: what data enters the project, who turns it into what, and what is handed to the next
 > person, up to the final frame. Names marked *(planned)* do not exist yet and are proposals.
-> P2 types are from `src/splat/SplatTypes.h` on `P2/Gaussian-Splatting-Compute-Core`.
+> Splat types are in `src/splat/SplatTypes.hpp` (mirrored in `assets/shaders/splat/splat_types.slang`).
 > The per-frame GPU order is in [render-flow.md](render-flow.md); the map files are specified in
 > [map-data-format.md](map-data-format.md).
 
@@ -34,7 +34,7 @@ flowchart TD
         BJ[("buildings.json<br/>footprint [[x, y], ...] m, triangles [i, ...],<br/>height m, color sRGB [0, 1]")]
         FJ[("foliage.json<br/>type (park, forest, ...), polygon [[x, y], ...] m")]
     end
-    PLY[("assets/splats/*.ply<br/>same as the 3DGS scene")]
+    PLY[("assets/gaussians/scene.ply or --splat file<br/>same as the 3DGS scene")]
 
     subgraph CPU["3-5. Load and build (C++, CPU, once at start)"]
         SCENE["P1: loadMapScene() (map/MapScene.hpp)<br/>entry point, runs the P1 steps below in order"]
@@ -52,8 +52,8 @@ flowchart TD
 
         FOL["P3: foliage placement"]
         FP[/"foliage positions in world space"/]
-        LSP["P3: loadSplats()"]
-        G3[/"Gaussian3D[] (64 B each, std430)<br/>posOpacity vec4 (world Z-up, opacity 0..1), scale vec4 (exp),<br/>rot vec4 (unit quaternion), color vec4 (SH0)"/]
+        LSP["P3: splat::loadPly() (splat/io/PlyLoader.hpp)<br/>activations, up axis -> Z-up, scale"]
+        G3[/"Gaussian[] (256 B each, std430)<br/>center vec3 (world Z-up), rotation vec4 (unit quaternion),<br/>scale vec3 (exp), opacity (sigmoid), f_dc vec3 (SH0), f_rest float[45] (SH1-3)"/]
         UPL["P2: SplatComputePipeline (upload)"]
     end
 
@@ -64,11 +64,11 @@ flowchart TD
         VIS[/"visible draws<br/>TerrainChunk / BuildingDraw ranges"/]
         PROJ["P2: project.slang (compute)"]
         PS[/"ProjectedSplat2D[] SSBO (64 B each)<br/>ndcCenterDepth, axes (3-sigma), conicOpacity, color<br/>+ DrawIndirectCommand {6, visible count, 0, 0}<br/>+ depth keys u32[]"/]
-        SORT["P2: radix_sort.slang (compute)"]
+        SORT["P2: vk_radix_sort (compute, library)"]
         SI[/"sorted indices u32[] SSBO, back to front"/]
         MESH["P1: MapRenderer::recordOpaque()<br/>terrain.slang, building.slang"]
         CD[/"color B8G8R8A8_SRGB + depth D32_SFLOAT"/]
-        BB["P3: billboard shader"]
+        BB["P3: splat/render.slang (SplatRenderer::recordBlended)"]
         PRES["P4: Renderer, present"]
     end
 
@@ -102,7 +102,7 @@ flowchart TD
     CULL --> VIS --> MESH
     GR --> MESH
     FU --> MESH
-    UPL -->|"SSBO Gaussian3D"| PROJ
+    UPL -->|"SSBO Gaussian"| PROJ
     FU --> PROJ
     PROJ --> PS
     PS -->|"depth keys"| SORT --> SI
@@ -115,7 +115,7 @@ flowchart TD
     classDef data fill:#eef4ff,stroke:#5b7bb5,color:#000
     classDef planned stroke-dasharray: 5 5
     class MD,TM,BM,MM,GR,FP,G3,FU,VIS,PS,SI,CD data
-    class FOL,FP,LSP,PLY,BB planned
+    class FOL,FP planned
 ```
 
 ## Intermediate data formats
@@ -129,17 +129,17 @@ flowchart TD
 | `albedo.png` | File | 8-bit RGB PNG, sRGB, 2048 x 2048, row 0 = north | P1 export | P4 `Texture` |
 | `buildings.json` | File | JSON: `footprint` [[x, y], ...] m, `triangles` [i, ...], `height` m, `color` sRGB | P1 export | P1 `loadMapData()` |
 | `foliage.json` | File | JSON: `type`, `polygon` [[x, y], ...] m | P1 export | P1 `loadMapData()`, then P3 |
-| `.ply` | File | Binary PLY, standard 3DGS attributes (log scale, logit opacity, SH) | 3DGS training | P3 `loadSplats()` *(planned)* |
+| `.ply` | File | Binary PLY, standard 3DGS attributes (log scale, logit opacity, SH) | 3DGS training | P3 `splat::loadPly()` |
 | `MapData` | C++ struct | `size`, `HeightField` (float m, row-major), `BuildingData[]`, `FoliageArea[]`, `albedoPath` | P1 `loadMapData()` | P1, P3, P4 |
 | `TerrainMeshData` | C++ struct | `TerrainVertex{position, normal, uv}`, u32 indices, chunks with AABB | P1 `buildTerrainMesh()` | P1 |
 | `BuildingMeshData` | C++ struct | `BuildingVertex{footprint, baseHeight, roofHeight, color, wallMask}` triangle list, one `BuildingDraw` per building | P1 `buildBuildingMesh()` | P1 (geometry shader, CPU extrusion) |
 | `MapMeshData` | C++ struct | `MapMeshVertex{position, normal, color, uv}`, u32 indices | P1 `extrudeBuildings()` | P1 `toMeshData()`, `writeMapObj()` |
 | `MeshData` | C++ struct (P4) | `Vertex{pos, color, texCoord}`, u32 indices | P1 `toMeshData()`, on demand | P4 `Mesh` (not used for the map now) |
-| `Gaussian3D[]` | C++ / SSBO | 4 x vec4, 64 B: `posOpacity`, `scale`, `rot`, `color` | P3 `loadSplats()` *(planned)* | P2 |
+| `Gaussian[]` | C++ / SSBO | 256 B: `center`, `rotation`, `scale`, `opacity`, `f_dc` (SH0), `f_rest[45]` (SH1-3) | P3 `splat::loadPly()` | P2 |
 | `FrameUniforms` | UBO, set 0 | `view`, `proj`, `viewProj`, `cameraPos`, `viewport`, `sunDirection` (`common/frame.slang`) | P4 `Renderer` + `Camera` | P1, P2, P3 |
 | `ProjectedSplat2D[]` | SSBO | 4 x vec4, 64 B: `ndcCenterDepth`, `axes`, `conicOpacity`, `color` | P2 `project.slang` | P3 |
 | `DrawIndirectCommand` | Buffer | `VkDrawIndirectCommand`: 6 vertices, visible splats as instances | P2 `project.slang` | P3 (indirect draw) |
-| Sorted indices | SSBO | u32[], back to front | P2 `radix_sort.slang` | P3 |
+| Sorted indices | SSBO | u32[], back to front | P2 vk_radix_sort | P3 |
 | Color + depth | Images | `B8G8R8A8_SRGB` swapchain, `D32_SFLOAT` depth | P1 opaque pass | P3 (depth test), P4 present |
 
 ## Stage 1: sources
@@ -187,13 +187,13 @@ passes it to the `Renderer`, whose `MapRenderer` uploads what it draws. The CPU-
 | `terrainToMapMesh()`, `toMeshData()` (`mesh/MeshConversion.hpp`) | `MapMeshData` | P4's `MeshData` (`Vertex{pos, color, texCoord}`, uint32 indices) | On demand, for P4's `Mesh` |
 | `writeMapObj()` (`export/ObjExport.hpp`) | `MapMeshData` | `.obj` + `.mtl` + albedo | Debug view in Blender / 3dviewer.net |
 
-## Stage 4: splats on the CPU (P3, then P2) *(planned)*
+## Stage 4: splats on the CPU (P3, then P2)
 
 | Function | Owner | Input | Output |
 |---|---|---|---|
-| `loadSplats()` *(planned)* | P3 | `.ply` | `std::vector<Gaussian3D>`: `posOpacity` (world, Z-up; opacity after sigmoid), `scale` (after exp), `rot` (unit quaternion), `color` (SH0) |
+| `splat::loadPly()` (`splat/io/PlyLoader.hpp`, `Splat` library) | P3 | `.ply`, up axis (`-y`, `y`, `z`), scale | `LoadedSplatCloud`: `std::vector<Gaussian>` (world, Z-up; opacity after sigmoid, scale after exp, unit quaternion, SH rotated with the up axis) and bounds |
 | Transform into the map *(planned)* | P3 | Splat positions + landmark placement (`landmarks.json`?) / foliage areas | Gaussians in world space |
-| Upload | P2 | `Gaussian3D[]` | `SplatComputePipeline::inputGaussians` (SSBO, set 1 binding 0) |
+| Upload | P2 | `Gaussian[]` (`RendererScene::splats`) | `SplatComputePipeline::inputGaussians` (SSBO, set 1 binding 0); `Application` frees the CPU copy afterwards |
 
 ## Stage 5: GPU resources (P4 framework)
 
@@ -208,15 +208,15 @@ passes it to the `Renderer`, whose `MapRenderer` uploads what it draws. The CPU-
 | Step | Owner | Shader / function | Input | Output |
 |---|---|---|---|---|
 | Frustum culling | P1 | `culling/MapCulling.hpp` (CPU) | Chunk / building bounds, view-proj | Visible draws |
-| Splat projection | P2 | `project.slang` (compute) | `Gaussian3D` SSBO, `FrameUniforms` | `ProjectedSplat2D` SSBO (NDC center + depth, axes, conic + opacity, color), `DrawIndirectCommand` |
-| Sort | P2 | `radix_sort.slang` (compute) | View-space depth keys | Sorted indices (back to front) |
+| Splat projection | P2 | `splat/project.slang` (compute) | `Gaussian` SSBO, `FrameUniforms` | `ProjectedSplat2D` SSBO (NDC center + depth, axes, conic + opacity, color), `DrawIndirectCommand` |
+| Sort | P2 | vk_radix_sort (compute, FetchContent) | View-space depth keys | Sorted indices (back to front) |
 | Terrain | P1 | `map/terrain.slang` | Terrain buffers, albedo | Color + depth |
 | Buildings | P1 | `map/building.slang` (vert, geom, frag) | Building buffers | Color + depth |
-| Splat billboards | P3 | billboard shader *(planned)* | `ProjectedSplat2D`, sorted indices, indirect args, depth buffer | Color, alpha-blended over the meshes |
+| Splat billboards | P3 | `splat/render.slang` | `ProjectedSplat2D`, sorted indices, indirect args, depth buffer | Color, alpha-blended over the meshes |
 | Present | P4 | `Renderer` | Swapchain image | **Final frame in the window** |
 
 ## Open points
 
 1. Where the splat `.ply` files come from (own training or public scenes) and who converts them (P3?).
 2. Landmark placement: a `landmarks.json` in the map folder (see map-data-format.md, open question 1)?
-3. Splat orientation: trained scenes are usually Y-down or Y-up; they need a transform into Z-up world space.
+3. Splat orientation: done for whole scenes with `--up` (`splat::UpAxis`); a whole scene is placed on the terrain at the map's center (`Application`). Placing several scenes at chosen spots (`landmarks.json`?) is still open.

@@ -200,6 +200,17 @@ void VulkanContext::pickPhysicalDevice()
 {
 	std::vector<vk::raii::PhysicalDevice> physicalDevices = instance.enumeratePhysicalDevices();
 
+	// Prefer a discrete GPU when available; otherwise fall back to the first suitable device.
+	auto const discreteDevice = std::ranges::find_if(physicalDevices, [this](auto const& candidate)
+	{
+		return candidate.getProperties().deviceType == vk::PhysicalDeviceType::eDiscreteGpu && isDeviceSuitable(candidate);
+	});
+	if (discreteDevice != physicalDevices.end())
+	{
+		physicalDevice = *discreteDevice;
+		return;
+	}
+
 	auto const suitableDevice = std::ranges::find_if(physicalDevices, [this](auto const& candidate) { return isDeviceSuitable(candidate); });
 	if (suitableDevice == physicalDevices.end())
 	{
@@ -239,6 +250,7 @@ bool VulkanContext::isDeviceSuitable(vk::raii::PhysicalDevice const& candidate) 
 		features.template get<vk::PhysicalDeviceFeatures2>().features.geometryShader &&
 		features.template get<vk::PhysicalDeviceFeatures2>().features.samplerAnisotropy &&
 		features.template get<vk::PhysicalDeviceVulkan11Features>().shaderDrawParameters &&
+		features.template get<vk::PhysicalDeviceVulkan13Features>().synchronization2 &&
 		features.template get<vk::PhysicalDeviceVulkan13Features>().dynamicRendering &&
 		features.template get<vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>().extendedDynamicState;
 
