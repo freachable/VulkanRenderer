@@ -79,7 +79,7 @@ void Renderer::draw(Frame const& frame, Camera const& camera)
 
 	memoryBarrier(frame.commandBuffer, previousFrameReadsBeforeCompute);
 	
-	// TODO: compute-call
+	map.recordCompute(featureFrame); // p1_010
 	
 	memoryBarrier(frame.commandBuffer, computeWritesBeforeGraphics);
 

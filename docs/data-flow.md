@@ -61,8 +61,8 @@ flowchart TD
     subgraph FRAME["6. Every frame"]
         CAM["P4: Camera"]
         FU[/"FrameUniforms (UBO, set 0, 240 B, common/frame.slang)<br/>view, proj, viewProj mat4, cameraPos vec4,<br/>viewport vec4 (width, height, focal x, focal y), sunDirection vec4"/]
-        CULL["P1: frustum culling (CPU, culling/MapCulling.hpp)"]
-        VIS[/"visible draws<br/>TerrainChunk / BuildingDraw ranges"/]
+        CULL["P1: MapRenderer::recordCompute()<br/>cull.slang (compute): frustum culling, LOD level"]
+        VIS[/"indirect draws (SSBO)<br/>DrawIndexedIndirectCommand[] (terrain),<br/>DrawIndirectCommand[] (buildings), draw counts"/]
         PROJ["P2: project.slang (compute)"]
         PS[/"ProjectedSplat2D[] SSBO (64 B each)<br/>ndcCenterDepth, axes (3-sigma), conicOpacity, color<br/>+ DrawIndirectCommand {6, visible count, 0, 0}<br/>+ depth keys u32[]"/]
         SORT["P2: radix_sort.slang (compute)"]
@@ -206,7 +206,7 @@ returns `MapScene { data, terrain, buildings, terrainMeshData, buildingMeshData 
 
 | Step | Owner | Shader / function | Input | Output |
 |---|---|---|---|---|
-| Frustum culling | P1 | `culling/MapCulling.hpp` (CPU) | Chunk / building bounds, view-proj | Visible draws |
+| Frustum culling + LOD | P1 | `mesh/cull.slang` (compute, `culling/GpuCulling.hpp`); CPU version `culling/MapCulling.hpp` with `VR_CULL=cpu` | Chunk / building bounds, frustum planes, camera position | Indirect draw commands + draw counts |
 | Splat projection | P2 | `project.slang` (compute) | `Gaussian3D` SSBO, `FrameUniforms` | `ProjectedSplat2D` SSBO (NDC center + depth, axes, conic + opacity, color), `DrawIndirectCommand` |
 | Sort | P2 | `radix_sort.slang` (compute) | View-space depth keys | Sorted indices (back to front) |
 | Terrain | P1 | `mesh/terrain.slang` | Terrain buffers, albedo | Color + depth |

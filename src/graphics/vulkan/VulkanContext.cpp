@@ -231,11 +231,14 @@ bool VulkanContext::isDeviceSuitable(vk::raii::PhysicalDevice const& candidate) 
 	auto features = candidate.template getFeatures2<
 		vk::PhysicalDeviceFeatures2,
 		vk::PhysicalDeviceVulkan11Features,
+		vk::PhysicalDeviceVulkan12Features,
 		vk::PhysicalDeviceVulkan13Features,
 		vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT
 	>();
 
 	bool supportsRequiredFeatures =
+		features.template get<vk::PhysicalDeviceFeatures2>().features.multiDrawIndirect &&
+		features.template get<vk::PhysicalDeviceVulkan12Features>().drawIndirectCount &&
 		features.template get<vk::PhysicalDeviceFeatures2>().features.geometryShader &&
 		features.template get<vk::PhysicalDeviceFeatures2>().features.samplerAnisotropy &&
 		features.template get<vk::PhysicalDeviceVulkan11Features>().shaderDrawParameters &&
@@ -271,11 +274,13 @@ void VulkanContext::createLogicalDevice()
 	vk::StructureChain<
 		vk::PhysicalDeviceFeatures2,
 		vk::PhysicalDeviceVulkan11Features,
+		vk::PhysicalDeviceVulkan12Features,
 		vk::PhysicalDeviceVulkan13Features,
 		vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT
 	> featureChain = {
-		{ .features = { .geometryShader = true, .samplerAnisotropy = true } }, // vk::PhysicalDeviceFeatures2
+		{ .features = { .geometryShader = true, .multiDrawIndirect = true, .samplerAnisotropy = true } }, // vk::PhysicalDeviceFeatures2
 		{ .shaderDrawParameters = true },                                      // vk::PhysicalDeviceVulkan11Features
+		{ .drawIndirectCount = true },                                         // vk::PhysicalDeviceVulkan12Features
 		{ .synchronization2 = true, .dynamicRendering = true },                // vk::PhysicalDeviceVulkan13Features
 		{ .extendedDynamicState = true }                                       // vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT
 	};

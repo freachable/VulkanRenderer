@@ -130,6 +130,8 @@ add_executable(${PROJECT_NAME}
   src/map/mesh/BuildingExtrusion.cpp
   src/map/mesh/MeshConversion.cpp
   src/map/culling/MapCulling.cpp
+  src/map/culling/GpuCulling.cpp
+  src/map/render/GpuTimer.cpp
   src/map/render/MapRenderer.cpp
 )
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -203,6 +205,8 @@ add_slang_shader(shader)
 # p1_007, p1_008: map shaders, loaded as AssetPaths::getShader("mesh/terrain") and "mesh/building".
 add_slang_shader(mesh/terrain)
 add_slang_shader(mesh/building ENTRIES vertMain geomMain fragMain)
+# p1_010: culling compute shader, loaded as AssetPaths::getShader("mesh/cull").
+add_slang_shader(mesh/cull ENTRIES terrainMain buildingMain)
 
 add_custom_target(Shaders DEPENDS ${SHADER_OUTPUTS})
 add_dependencies(${PROJECT_NAME} Shaders)
@@ -240,3 +244,47 @@ target_compile_definitions(MapCheck PRIVATE
 
 enable_testing()
 add_test(NAME MapCheck COMMAND MapCheck)
+
+# ---------------------------------------------------------------------------
+# p1_010: compares the GPU culling with the CPU culling for many cameras. Needs a GPU, shows no window.
+# Run with `ctest --test-dir build/windows-debug` or bin/GpuCullCheck [map directory].
+# ---------------------------------------------------------------------------
+add_executable(GpuCullCheck
+  tests/GpuCullCheck.cpp
+  src/assets/AssetPaths.cpp
+  src/graphics/vulkan/VulkanContext.cpp
+  src/graphics/vulkan/Barriers.cpp
+  src/graphics/gpu/Buffer.cpp
+  src/graphics/gpu/Shader.cpp
+  src/graphics/gpu/Pipeline.cpp
+  src/map/MapScene.cpp
+  src/map/data/MapLoader.cpp
+  src/map/data/MapSampling.cpp
+  src/map/mesh/TerrainMesh.cpp
+  src/map/mesh/TerrainLod.cpp
+  src/map/mesh/BuildingMesh.cpp
+  src/map/mesh/BuildingExtrusion.cpp
+  src/map/mesh/MeshConversion.cpp
+  src/map/culling/MapCulling.cpp
+  src/map/culling/GpuCulling.cpp
+  src/assets/ImageLoader.cpp
+)
+target_include_directories(GpuCullCheck PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" ${Stb_INCLUDE_DIR})
+set_target_properties(GpuCullCheck PROPERTIES
+  CXX_STANDARD 20
+  CXX_STANDARD_REQUIRED ON
+  RUNTIME_OUTPUT_DIRECTORY "${RUNTIME_DIR}"
+)
+target_link_libraries(GpuCullCheck PRIVATE Vulkan::cppm glfw glm::glm nlohmann_json::nlohmann_json)
+target_compile_definitions(GpuCullCheck PRIVATE
+  "VR_VALIDATION_LAYER_DIR=\"${VALIDATION_LAYER_DIR}\""
+  "VR_ASSET_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/assets\""
+  "VR_SHADER_DIR=\"${SHADER_DIR}\""
+  GLM_FORCE_DEPTH_ZERO_TO_ONE
+  $<$<BOOL:${ENABLE_CPP20_MODULE}>:USE_CPP20_MODULES=1>
+  $<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>
+)
+add_dependencies(GpuCullCheck Shaders)
+add_test(NAME GpuCullCheck COMMAND GpuCullCheck)
+# Debug builds print validation messages; any of them fails the test.
+set_tests_properties(GpuCullCheck PROPERTIES FAIL_REGULAR_EXPRESSION "validation layer:;FAIL:")

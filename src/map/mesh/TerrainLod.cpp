@@ -2,7 +2,6 @@
 #include "TerrainLod.hpp"
 
 #include <algorithm>
-#include <cmath>
 
 namespace
 {
@@ -108,18 +107,18 @@ TerrainLod buildTerrainLod(TerrainMesh const& terrain)
 	return lod;
 }
 
+// cull.slang (p1_010) does the same steps on the GPU; change both together.
 uint32_t selectTerrainLodLevel(TerrainChunk const& chunk, glm::vec3 cameraPosition)
 {
 	glm::vec3 const closest  = glm::clamp(cameraPosition, chunk.boundsMin, chunk.boundsMax);
 	float const     distance = glm::length(cameraPosition - closest);
-	float const     size     = std::max(chunk.boundsMax.x - chunk.boundsMin.x, chunk.boundsMax.y - chunk.boundsMin.y);
-	float const     fullDetail = 2.0f * size;
+	float           limit    = 2.0f * std::max(chunk.boundsMax.x - chunk.boundsMin.x, chunk.boundsMax.y - chunk.boundsMin.y);
 
-	if (distance < fullDetail || fullDetail <= 0.0f)
+	uint32_t level = 0;
+	while (level < terrainLodLevels - 1 && limit > 0.0f && distance >= limit)
 	{
-		return 0;
+		level++;
+		limit *= 2.0f;
 	}
-
-	uint32_t const level = 1 + static_cast<uint32_t>(std::floor(std::log2(distance / fullDetail)));
-	return std::min(level, terrainLodLevels - 1);
+	return level;
 }

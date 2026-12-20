@@ -15,6 +15,22 @@
 
 namespace
 {
+	using Clock = std::chrono::steady_clock;
+
+	// p1_010: spans of the GPU timer.
+	enum TimerSpan : uint32_t { CullSpan, DrawSpan, SpanCount };
+
+	double millisecondsSince(Clock::time_point start)
+	{
+		return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+	}
+
+	bool environmentIs(char const* name, std::string_view value)
+	{
+		char const* setting = std::getenv(name);
+		return setting != nullptr && value == setting;
+	}
+
 	constexpr vk::DescriptorSetLayoutBinding albedoBinding
 	{
 		.binding         = 0,
@@ -189,6 +205,8 @@ MapRenderer::MapRenderer(VulkanContext const& context, FeatureSetup const& setup
 	, terrainChunks(scene.terrain.chunks)
 	, terrainChunksFull(scene.terrain.chunks)
 	, buildingDraws(scene.buildings.buildings)
+	, gpuCulling(context, setup.framesInFlight, terrainChunks, terrainLod, buildingDraws)
+	, gpuTimer(context, setup.framesInFlight, SpanCount)
 	, albedo(context, loadImage(scene.data.albedoPath))
 	, albedoSampler(createAlbedoSampler(context))
 	, descriptorPool(createDescriptorPool(context))
@@ -205,8 +223,9 @@ MapRenderer::MapRenderer(VulkanContext const& context, FeatureSetup const& setup
 	terrainLod.vertices = {};
 	terrainLod.indices  = {};
 
-	char const* lodSetting = std::getenv("VR_LOD");
-	useLod = lodSetting == nullptr || std::string_view(lodSetting) != "0";
+	useLod        = !environmentIs("VR_LOD", "0");
+	useGpuCulling = !environmentIs("VR_CULL", "cpu");
+	showTimings   = environmentIs("VR_TIMING", "1");
 
 	// Zero-sized buffers are invalid in Vulkan.
 	if (!scene.buildings.vertices.empty())
@@ -214,8 +233,9 @@ MapRenderer::MapRenderer(VulkanContext const& context, FeatureSetup const& setup
 		buildingVertices = Buffer::forDeviceLocal(context, bytesOf(scene.buildings.vertices), vk::BufferUsageFlagBits::eVertexBuffer);
 	}
 
-	std::printf("map: %s, %.0f x %.0f m, %zu terrain chunks, %zu buildings, terrain LOD %s\n",
-	            scene.data.name.c_str(), mapSize.x, mapSize.y, terrainChunks.size(), buildingDraws.size(), useLod ? "on" : "off");
+	std::printf("map: %s, %.0f x %.0f m, %zu terrain chunks, %zu buildings, terrain LOD %s, culling on the %s\n",
+	            scene.data.name.c_str(), mapSize.x, mapSize.y, terrainChunks.size(), buildingDraws.size(), useLod ? "on" : "off",
+	            useGpuCulling ? "GPU" : "CPU");
 }
 
 void MapRenderer::placeCamera(Camera& camera) const
@@ -229,12 +249,96 @@ void MapRenderer::placeCamera(Camera& camera) const
 	camera.setClipRange(0.5f, 4.0f * extent);
 }
 
+void MapRenderer::recordCompute(FeatureFrame const& frame)
+{
+	// The frame's fence was waited for, so the GPU results of its last use are ready.
+	gpuTimer.newFrame(frame.commandBuffer, frame.frameIndex);
+	timings.gpuCull += gpuTimer.getMilliseconds(CullSpan);
+	timings.gpuDraw += gpuTimer.getMilliseconds(DrawSpan);
+
+	if (!useGpuCulling)
+	{
+		return;
+	}
+
+	if (std::optional<GpuCullCounts> const counts = gpuCulling.readCounts(frame.frameIndex))
+	{
+		printCullStats(
+		{
+			.chunks        = counts->terrainDraws,
+			.chunkDraws    = counts->terrainDraws,
+			.triangles     = counts->terrainIndices / 3,
+			.buildings     = counts->buildingDraws,
+			.buildingDraws = counts->buildingDraws,
+			.perLevel      = counts->perLevel
+		});
+	}
+
+	Clock::time_point const start = Clock::now();
+	gpuTimer.begin(frame.commandBuffer, CullSpan);
+	gpuCulling.recordCull(frame.commandBuffer, frame.frameIndex, Frustum::fromViewProjection(frame.uniforms.viewProj),
+	                      glm::vec3(frame.uniforms.cameraPos), useLod);
+	gpuTimer.end(frame.commandBuffer, CullSpan);
+	timings.cpu += millisecondsSince(start);
+}
+
 void MapRenderer::recordOpaque(FeatureFrame const& frame)
 {
 	vk::raii::CommandBuffer const& commandBuffer = frame.commandBuffer;
+	Clock::time_point const start = Clock::now();
+
+	if (!useGpuCulling)
+	{
+		cullOnCpu(frame);
+	}
+
+	gpuTimer.begin(commandBuffer, DrawSpan);
+
+	// p1_007, p1_014: terrain.
+	terrainPipeline.bind(commandBuffer);
+	std::array const terrainSets{ frame.frameSet, *albedoSet };
+	terrainPipeline.bindDescriptorSets(commandBuffer, terrainSets);
+	commandBuffer.bindVertexBuffers(0, *terrainVertices.getHandle(), { 0 });
+	commandBuffer.bindIndexBuffer(*terrainIndices.getHandle(), 0, vk::IndexType::eUint32);
+	drawTerrain(commandBuffer);
+
+	// p1_008: buildings, the geometry shader extrudes each footprint triangle.
+	if (buildingVertices)
+	{
+		buildingPipeline.bind(commandBuffer);
+		std::array const buildingSets{ frame.frameSet };
+		buildingPipeline.bindDescriptorSets(commandBuffer, buildingSets);
+		commandBuffer.bindVertexBuffers(0, *buildingVertices->getHandle(), { 0 });
+		drawBuildings(commandBuffer);
+	}
+
+	gpuTimer.end(commandBuffer, DrawSpan);
+	timings.cpu += millisecondsSince(start);
+	timings.frames++;
+
+	if (!useGpuCulling)
+	{
+		printCullStats(
+		{
+			.chunks        = terrainCull.visible,
+			.chunkDraws    = static_cast<uint32_t>(terrainCull.ranges.size()),
+			.triangles     = terrainCull.drawn / 3,
+			.buildings     = buildingCull.visible,
+			.buildingDraws = static_cast<uint32_t>(buildingCull.ranges.size()),
+			.perLevel      = terrainCull.perLevel
+		});
+	}
+	if (showTimings)
+	{
+		printTimings();
+	}
+}
+
+// p1_009, p1_014
+void MapRenderer::cullOnCpu(FeatureFrame const& frame)
+{
 	Frustum const frustum = Frustum::fromViewProjection(frame.uniforms.viewProj);
 
-	// p1_007, p1_014: terrain, one draw per run of visible chunks of the same level.
 	if (useLod)
 	{
 		cullTerrainLod(frustum, glm::vec3(frame.uniforms.cameraPos), terrainChunks, terrainLod, terrainCull);
@@ -243,53 +347,66 @@ void MapRenderer::recordOpaque(FeatureFrame const& frame)
 	{
 		cullTerrainChunks(frustum, terrainChunksFull, terrainCull);
 	}
+	cullBuildings(frustum, buildingDraws, buildingCull);
+}
 
-	terrainPipeline.bind(commandBuffer);
-	std::array const terrainSets{ frame.frameSet, *albedoSet };
-	terrainPipeline.bindDescriptorSets(commandBuffer, terrainSets);
-	commandBuffer.bindVertexBuffers(0, *terrainVertices.getHandle(), { 0 });
-	commandBuffer.bindIndexBuffer(*terrainIndices.getHandle(), 0, vk::IndexType::eUint32);
-
+void MapRenderer::drawTerrain(vk::raii::CommandBuffer const& commandBuffer) const
+{
+	if (useGpuCulling)
+	{
+		gpuCulling.drawTerrain(commandBuffer);
+		return;
+	}
 	for (DrawRange const& range : terrainCull.ranges)
 	{
 		commandBuffer.drawIndexed(range.count, 1, range.first, 0, 0);
 	}
+}
 
-	// p1_008: buildings, the geometry shader extrudes each footprint triangle.
-	if (buildingVertices)
+void MapRenderer::drawBuildings(vk::raii::CommandBuffer const& commandBuffer) const
+{
+	if (useGpuCulling)
 	{
-		cullBuildings(frustum, buildingDraws, buildingCull);
-
-		buildingPipeline.bind(commandBuffer);
-		std::array const buildingSets{ frame.frameSet };
-		buildingPipeline.bindDescriptorSets(commandBuffer, buildingSets);
-		commandBuffer.bindVertexBuffers(0, *buildingVertices->getHandle(), { 0 });
-
-		for (DrawRange const& range : buildingCull.ranges)
-		{
-			commandBuffer.draw(range.count, 1, range.first, 0);
-		}
+		gpuCulling.drawBuildings(commandBuffer);
+		return;
 	}
-
-	printCullStats();
+	for (DrawRange const& range : buildingCull.ranges)
+	{
+		commandBuffer.draw(range.count, 1, range.first, 0);
+	}
 }
 
 // p1_009: culling stats, printed when they change, at most once per second.
-void MapRenderer::printCullStats()
+void MapRenderer::printCullStats(CullStats const& stats)
 {
-	auto const now = std::chrono::steady_clock::now();
-	bool const changed = terrainCull.drawn != lastTerrainDrawn || buildingCull.visible != lastVisibleBuildings;
-	if (!changed || now - lastStatsPrint < std::chrono::seconds(1))
+	auto const now = Clock::now();
+	if (stats == printedStats || now - lastStatsPrint < std::chrono::seconds(1))
 	{
 		return;
 	}
 
-	lastStatsPrint       = now;
-	lastTerrainDrawn     = terrainCull.drawn;
-	lastVisibleBuildings = buildingCull.visible;
+	lastStatsPrint = now;
+	printedStats   = stats;
 
-	std::printf("culling: terrain chunks %u/%u (%zu draws, %u triangles, per LOD level %u/%u/%u/%u), buildings %u/%u (%zu draws)\n",
-	            terrainCull.visible, terrainCull.total, terrainCull.ranges.size(), terrainCull.drawn / 3,
-	            terrainCull.perLevel[0], terrainCull.perLevel[1], terrainCull.perLevel[2], terrainCull.perLevel[3],
-	            buildingCull.visible, buildingCull.total, buildingCull.ranges.size());
+	std::printf("culling: terrain chunks %u/%zu (%u draws, %u triangles, per LOD level %u/%u/%u/%u), buildings %u/%zu (%u draws)\n",
+	            stats.chunks, terrainChunks.size(), stats.chunkDraws, stats.triangles,
+	            stats.perLevel[0], stats.perLevel[1], stats.perLevel[2], stats.perLevel[3],
+	            stats.buildings, buildingDraws.size(), stats.buildingDraws);
+}
+
+// p1_010: averages over the last second.
+void MapRenderer::printTimings()
+{
+	auto const now = Clock::now();
+	if (now - lastTimingsPrint < std::chrono::seconds(1))
+	{
+		return;
+	}
+
+	double const frames = timings.frames;
+	std::printf("timing: %s culling, CPU %.4f ms (cull + record), GPU cull %.4f ms, GPU draw %.4f ms, %u frames\n",
+	            useGpuCulling ? "GPU" : "CPU", timings.cpu / frames, timings.gpuCull / frames, timings.gpuDraw / frames, timings.frames);
+
+	lastTimingsPrint = now;
+	timings          = {};
 }
