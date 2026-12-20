@@ -50,6 +50,11 @@ void SceneRenderer::buildUi()
 	ImGui::SetNextWindowPos({ 10.0f, 80.0f }, ImGuiCond_FirstUseEver);
 	ImGui::Begin("Renderer", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
 
+	if (ImGui::CollapsingHeader("Timings", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		buildTimingsTable();
+	}
+
 	if (ImGui::CollapsingHeader("Map", ImGuiTreeNodeFlags_DefaultOpen))
 	{
 		map.buildUi();
@@ -58,12 +63,53 @@ void SceneRenderer::buildUi()
 	ImGui::End();
 }
 
+// One row per profiler scope: "Frame" (the whole frame) first, then each feature inside it.
+void SceneRenderer::buildTimingsTable() const
+{
+	FrameProfiler const& profiler = renderer.getProfiler();
+
+	if (!ImGui::BeginTable("timings", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit))
+	{
+		return;
+	}
+
+	ImGui::TableSetupColumn("Scope");
+	ImGui::TableSetupColumn("CPU ms");
+	ImGui::TableSetupColumn("GPU ms");
+	ImGui::TableHeadersRow();
+
+	for (ProfileTiming const& timing : profiler.getTimings())
+	{
+		ImGui::TableNextRow();
+		ImGui::TableNextColumn();
+		ImGui::TextUnformatted(timing.name.c_str());
+		ImGui::TableNextColumn();
+		ImGui::Text("%6.3f", timing.cpuMs);
+		ImGui::TableNextColumn();
+		if (timing.gpuMs >= 0.0f)
+		{
+			ImGui::Text("%6.3f", timing.gpuMs);
+		}
+		else
+		{
+			ImGui::TextDisabled("n/a");
+		}
+	}
+
+	ImGui::EndTable();
+
+	ImGui::TextDisabled("Averaged over %u frames. %s", FrameProfiler::framesPerAverage,
+		profiler.hasGpuTimestamps() ? "GPU times per feature are approximate." : "This GPU queue has no timestamps.");
+}
+
 void SceneRenderer::recordOpaque(FeatureFrame const& frame)
 {
+	auto const scope = renderer.getProfiler().scope(frame, "Map");
 	map.recordOpaque(frame);
 }
 
 void SceneRenderer::recordOverlay(FeatureFrame const& frame)
 {
+	auto const scope = renderer.getProfiler().scope(frame, "UI");
 	ui.recordOverlay(frame);
 }

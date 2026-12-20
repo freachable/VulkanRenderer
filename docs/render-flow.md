@@ -84,8 +84,8 @@ public:
 ```
 
 To add a feature: build it in the `SceneRenderer` constructor from `renderer.getFeatureSetup()`,
-call it from the matching `recordX()` override, and its panel from `SceneRenderer::buildUi()`.
-The `Renderer` does not change.
+call it from the matching `recordX()` override inside a profiler scope named after it, and call
+its panel from `SceneRenderer::buildUi()`. The `Renderer` does not change.
 
 A feature builds its pipelines from `FeatureSetup` (`Pipeline::graphics()` / `Pipeline::compute()`),
 binds `frame.frameSet` as set 0 and keeps its own descriptor set 1. `Application` loads the scene
@@ -106,7 +106,28 @@ The UI uses Dear ImGui (vcpkg port `imgui`, GLFW and Vulkan backends).
 ImGui stays out of the CPU libraries `Map` and `Assets`: only app-level classes, such as the
 features' render classes, use it.
 
-Done in the framework: `FeatureSetup` / `FeatureFrame`, `FrameRecorder` with all four phases,
+### Frame timings
+
+`FrameProfiler` (`src/graphics/renderer/`, owned by the `Renderer`) times named scopes on the CPU
+(recording, including culling) and on the GPU (timestamp queries):
+
+```cpp
+void SceneRenderer::recordOpaque(FeatureFrame const& frame)
+{
+    auto const scope = renderer.getProfiler().scope(frame, "Map");  // ends when it goes out of scope
+    map.recordOpaque(frame);
+}
+```
+
+- The `Renderer` opens a "Frame" scope around the whole frame; `SceneRenderer` opens one per feature call.
+- Each frame in flight has its own query range. `Renderer::draw()` reads a slot's results right
+  after `RenderContext::beginFrame()` has waited for that slot's fence, so reading never stalls.
+  The results are `framesInFlight` frames old.
+- Timings are averaged over 30 frames and shown in the Timings section of the Renderer window.
+- GPU time per feature is approximate, because the GPU overlaps neighbouring work; the "Frame"
+  time is accurate. If the graphics queue has no timestamps, only CPU times are shown.
+
+Done in the framework: `FeatureSetup` / `FeatureFrame`, `FrameRecorder` with all four phases, `FrameProfiler`,
 `GraphicsPipelineConfig` (depth, blend, cull, optional vertex input), compute pipelines, storage
 buffers, and the `geometryShader` device feature (used by the building pipeline).
 

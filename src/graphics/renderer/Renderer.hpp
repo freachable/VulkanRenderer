@@ -2,6 +2,7 @@
 
 #include "graphics/gpu/DepthBuffer.hpp"
 #include "graphics/renderer/Feature.hpp"
+#include "graphics/renderer/FrameProfiler.hpp"
 #include "graphics/renderer/FrameUniformSets.hpp"
 #include "graphics/renderer/FrameUniforms.hpp"
 #include "graphics/vulkan/RenderContext.hpp"
@@ -26,6 +27,10 @@ public:
 	// What features are built with. Features must be destroyed before the renderer.
 	FeatureSetup const& getFeatureSetup() const { return featureSetup; }
 
+	// Times the whole frame as "Frame"; the recorder opens one scope per feature inside it.
+	FrameProfiler&       getProfiler() { return profiler; }
+	FrameProfiler const& getProfiler() const { return profiler; }
+
 	void draw(Frame const& frame, FrameUniforms const& uniforms, FrameRecorder& recorder);
 	void onSwapchainRecreated(Swapchain const& swapchain);
 
@@ -34,6 +39,7 @@ private:
 
 	DepthBuffer      depthBuffer;
 	FrameUniformSets frameUniformSets;
+	FrameProfiler    profiler;
 
 	// Declared after depthBuffer and frameUniformSets: it is built from them.
 	FeatureSetup featureSetup;

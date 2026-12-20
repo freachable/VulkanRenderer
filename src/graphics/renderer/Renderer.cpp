@@ -26,6 +26,7 @@ namespace
 Renderer::Renderer(VulkanContext const& context, RenderContext const& renderContext)
 	: depthBuffer(context, renderContext.getSwapchain().getExtent())
 	, frameUniformSets(context, renderContext.getFramesInFlight())
+	, profiler(context, renderContext.getFramesInFlight())
 	, featureSetup
 	{
 		.formats        = { .color = renderContext.getSwapchain().getSurfaceFormat().format, .depth = depthBuffer.getFormat() },
@@ -42,6 +43,9 @@ void Renderer::onSwapchainRecreated(Swapchain const& swapchain)
 
 void Renderer::draw(Frame const& frame, FrameUniforms const& uniforms, FrameRecorder& recorder)
 {
+	// RenderContext::beginFrame() has waited for this frame slot's fence, so its old timings are ready.
+	profiler.beginFrame(frame.commandBuffer, frame.frameIndex);
+
 	FeatureFrame const featureFrame
 	{
 		.commandBuffer = frame.commandBuffer,
@@ -50,6 +54,8 @@ void Renderer::draw(Frame const& frame, FrameUniforms const& uniforms, FrameReco
 		.frameSet      = frameUniformSets.write(frame.frameIndex, uniforms),
 		.uniforms      = uniforms
 	};
+
+	auto const frameScope = profiler.scope(featureFrame, "Frame");
 
 	memoryBarrier(frame.commandBuffer, previousFrameReadsBeforeCompute);
 	recorder.recordCompute(featureFrame);

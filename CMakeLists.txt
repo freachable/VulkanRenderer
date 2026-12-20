@@ -171,6 +171,7 @@ add_executable(${PROJECT_NAME}
 
   src/graphics/renderer/Renderer.cpp
   src/graphics/renderer/FrameUniformSets.cpp
+  src/graphics/renderer/FrameProfiler.cpp
 
   src/map/render/MapRenderer.cpp
 

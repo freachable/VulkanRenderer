@@ -39,8 +39,11 @@ public:
 	void buildUi();
 
 private:
+	// Each feature call is a profiler scope named after the feature.
 	void recordOpaque(FeatureFrame const& frame) override;
 	void recordOverlay(FeatureFrame const& frame) override;
+
+	void buildTimingsTable() const;
 
 	Renderer renderer;
 
