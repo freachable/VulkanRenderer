@@ -20,8 +20,8 @@ struct WindowConfig
 	bool        resizable = true;
 };
 
-// Owns GLFW and the native window. The only class that talks to GLFW;
-// the Vulkan side only gets extents, instance extensions and a surface from it.
+// Owns GLFW and the native window. The only class that talks to GLFW, apart from ImGui's GLFW
+// backend (see UiContext); the Vulkan side only gets extents, instance extensions and a surface from it.
 // Must outlive every Vulkan object that uses its surface.
 class Window
 {
@@ -61,6 +61,10 @@ public:
 
 	// Returns how far the mouse moved since the last call, in screen pixels, then resets it.
 	glm::vec2 consumeMouseDelta();
+
+	// Only for libraries that drive GLFW themselves (ImGui's GLFW backend). They may chain the
+	// window's callbacks, but must not replace them.
+	GLFWwindow* getNativeHandle() const { return handle; }
 
 private:
 	static void framebufferResizeCallback(GLFWwindow* handle, int width, int height);

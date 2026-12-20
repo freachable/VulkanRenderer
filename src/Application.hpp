@@ -1,23 +1,30 @@
 #pragma once
 
+#include "Renderer.hpp"
 #include "graphics/vulkan/Vulkan.hpp"
 #include "graphics/vulkan/VulkanContext.hpp"
 #include "graphics/vulkan/RenderContext.hpp"
-#include "graphics/renderer/Renderer.hpp"
+#include "map/MapScene.hpp"
+#include "map/render/MapRenderer.hpp"
 #include "platform/Window.hpp"
 #include "scene/Camera.hpp"
 #include "splat/io/PlyLoader.hpp"
+#include "ui/UiContext.hpp"
 
 #include <filesystem>
 #include <optional>
 
-struct AppConfig
+// Set from the command line, see main.cpp.
+struct ApplicationConfig
 {
+	std::filesystem::path mapDirectory;
+	MapRendererConfig     mapConfig;
+	bool                  drawMap = true;  // Off: the camera frames the splats instead of the map.
+
+	// Default: AssetPaths::defaultGaussianPath() if it exists, else no splats.
 	std::optional<std::filesystem::path> splatPath;
-	bool                                 showDemo      = true;
-	splat::UpAxis                        splatUp       = splat::UpAxis::NegY;
-	float                                splatScale    = 1.0f;
-	bool                                 skipSceneLoad = false;
+	splat::PlyLoadOptions                splatLoad;
+	bool                                 loadSplats = true;  // Off for the GPU self-tests.
 };
 
 class Application
@@ -29,7 +36,8 @@ public:
 	static constexpr bool enableValidationLayers = true;
 #endif
 
-	explicit Application(AppConfig const& config = {});
+	// Throws if the map or the splat file cannot be loaded.
+	explicit Application(ApplicationConfig const& config);
 
 	// Members hold references to each other (e.g. renderContext -> vulkanContext), so the object stays put.
 	Application(Application const&) = delete;
@@ -38,16 +46,24 @@ public:
 	Application& operator=(Application&&) = delete;
 
 	void run();
+
+	// For the GPU self-tests in main.cpp, which run instead of run().
 	VulkanContext const& getVulkanContext() const { return vulkanContext; }
 
 private:
 	void drawFrame();
 
 
-	Window                  window;
-	VulkanContext           vulkanContext;
-	RenderContext           renderContext;
-	splat::LoadedSplatCloud initialCloud;
-	Renderer                renderer;
-	Camera                  camera;
+	// Loaded first, so a bad map or splat file fails before a window opens. The map is kept on the CPU
+	// for scene queries (heights, foliage areas); the renderer uploads what it draws. The gaussians are
+	// released after the upload, their bounds are kept.
+	MapScene                map;
+	splat::LoadedSplatCloud splats;
+
+	Window        window;
+	UiContext     ui;
+	VulkanContext vulkanContext;
+	RenderContext renderContext;
+	Renderer      renderer;
+	Camera        camera;
 };

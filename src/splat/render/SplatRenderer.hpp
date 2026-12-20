@@ -4,12 +4,15 @@
 #include "graphics/renderer/Feature.hpp"
 #include "graphics/vulkan/Vulkan.hpp"
 #include "graphics/vulkan/VulkanContext.hpp"
-#include "splat/SplatTypes.h"
+#include "splat/SplatTypes.hpp"
 #include "splat/compute/SplatComputePipeline.hpp"
 
 #include <cstdint>
 #include <span>
 
+// Draws the gaussian splats: projection and depth sort in the renderer's compute pass
+// (SplatComputePipeline), then camera-facing billboards in the blended phase, back to front, depth
+// tested against the opaque meshes without writing depth, blended with premultiplied alpha.
 class SplatRenderer
 {
 public:
@@ -24,6 +27,9 @@ public:
 
 	void recordCompute(FeatureFrame const& frame) const;
 	void recordBlended(FeatureFrame const& frame) const;
+
+	// Debug widgets in the current ImGui window: the uploaded gaussian count.
+	void buildUi() const;
 
 	uint32_t getGaussianCount() const { return computePipeline.getUploadedCount(); }
 

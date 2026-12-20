@@ -1,7 +1,7 @@
 #pragma once
 
 #include "graphics/vulkan/VulkanContext.hpp"
-#include "splat/SplatTypes.h"
+#include "splat/SplatTypes.hpp"
 
 #include <cstdint>
 #include <vector>

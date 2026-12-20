@@ -7,13 +7,12 @@
 namespace
 {
 	constexpr glm::vec3 worldUp { 0.0f, 0.0f, 1.0f };
-	constexpr float moveSpeed        = 2.0f;   // Units per second.
 	constexpr float mouseSensitivity = 0.003f; // Radians per pixel.
 }
 
-void Camera::update(Window& window, float dt)
+void Camera::update(Window& window, float dt, bool uiWantsMouse)
 {
-	bool const looking = window.isRightMouseDown();
+	looking = window.isRightMouseDown() && (looking || !uiWantsMouse);
 	window.setCursorCaptured(looking);
 
 	// Always consume the delta, so movement while not looking doesn't pile up.
@@ -44,18 +43,6 @@ void Camera::update(Window& window, float dt)
 	}
 }
 
-void Camera::frameBounds(glm::vec3 const& minBounds, glm::vec3 const& maxBounds)
-{
-	glm::vec3 const center = 0.5f * (minBounds + maxBounds);
-	float const radius = std::max(0.1f, 0.5f * glm::length(maxBounds - minBounds));
-	float const distance = (radius / std::sin(glm::radians(22.5f))) * 1.15f;
-
-	position = center + glm::normalize(glm::vec3(1.0f, 1.0f, 0.7f)) * distance;
-	glm::vec3 const dir = glm::normalize(center - position);
-	yaw = std::atan2(dir.y, dir.x);
-	pitch = glm::clamp(std::asin(dir.z), glm::radians(-89.0f), glm::radians(89.0f));
-}
-
 glm::mat4 Camera::getView() const
 {
 	return glm::lookAt(position, position + getForward(), worldUp);
@@ -63,7 +50,16 @@ glm::mat4 Camera::getView() const
 
 glm::mat4 Camera::getProjection(float aspect) const
 {
-	return glm::perspective(glm::radians(45.0f), aspect, 0.1f, 100.0f);
+	return glm::perspective(glm::radians(45.0f), aspect, nearPlane, farPlane);
+}
+
+void Camera::lookAt(glm::vec3 newPosition, glm::vec3 target)
+{
+	glm::vec3 const direction = glm::normalize(target - newPosition);
+
+	position = newPosition;
+	yaw      = std::atan2(direction.y, direction.x);
+	pitch    = glm::clamp(std::asin(direction.z), glm::radians(-89.0f), glm::radians(89.0f));
 }
 
 glm::vec3 Camera::getForward() const

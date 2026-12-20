@@ -14,7 +14,7 @@ struct FeatureSetup
 	vk::DescriptorSetLayout frameSetLayout; // set 0
 };
 
-// What a feature gets in each phase call. Only valid during that call.
+// What a feature gets in each record call (Renderer::draw()). Only valid during that call.
 struct FeatureFrame
 {
 	vk::raii::CommandBuffer const& commandBuffer;

@@ -1,9 +1,11 @@
 #include "Application.hpp"
+#include "assets/AssetPaths.hpp"
 #include "splat/compute/SplatComputeSelfTest.hpp"
 #include "splat/render/SplatRenderSelfTest.hpp"
 
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -11,16 +13,100 @@
 
 namespace
 {
+	constexpr char const* usage =
+		"usage: VulkanRenderer [map] [--no-lod] [--no-map] [--splat file] [--up axis] [--scale factor]\n"
+		"                      [--test-splat-compute | --test-splat-render]\n"
+		"  map                  a map name under assets/maps, or a map directory (default: sample)\n"
+		"  --no-lod             draw every terrain chunk at full detail\n"
+		"  --no-map             do not draw the map, and point the camera at the splats\n"
+		"  --splat file         a 3DGS .ply file (default: assets/gaussians/scene.ply, if it exists)\n"
+		"  --up axis            the .ply's up axis: -y (default, COLMAP), y or z\n"
+		"  --scale factor       scales the .ply (default: 1)\n"
+		"  --test-splat-compute run the GPU check of the splat projection and sort, then exit\n"
+		"  --test-splat-render  run the GPU check of the splat billboards and .ply loader, then exit\n";
+
+	enum class Mode
+	{
+		Run,
+		TestSplatCompute,
+		TestSplatRender
+	};
+
+	struct Arguments
+	{
+		ApplicationConfig config;
+		Mode              mode = Mode::Run;
+	};
+
 	splat::UpAxis parseUpAxis(std::string_view value)
 	{
 		if (value == "-y" || value == "negy") return splat::UpAxis::NegY;
 		if (value == "y"  || value == "posy") return splat::UpAxis::PosY;
 		if (value == "z"  || value == "posz") return splat::UpAxis::PosZ;
-		throw std::invalid_argument("Invalid --up value (expected -y, y, or z): " + std::string(value));
+		throw std::invalid_argument("invalid --up " + std::string(value) + " (expected -y, y or z)\n" + usage);
+	}
+
+	Arguments parseArguments(int argc, char** argv)
+	{
+		Arguments arguments;
+		ApplicationConfig& config = arguments.config;
+		std::string_view map = "sample";
+
+		// The value after an option such as --splat.
+		auto value = [&](int& i, std::string_view option) -> std::string_view
+		{
+			if (i + 1 >= argc)
+			{
+				throw std::invalid_argument("missing value after " + std::string(option) + "\n" + usage);
+			}
+			return argv[++i];
+		};
+
+		for (int i = 1; i < argc; i++)
+		{
+			std::string_view const arg = argv[i];
+			if (arg == "--no-lod")
+			{
+				config.mapConfig.terrainLod = false;
+			}
+			else if (arg == "--no-map")
+			{
+				config.drawMap = false;
+			}
+			else if (arg == "--splat")
+			{
+				config.splatPath = std::filesystem::path(value(i, arg));
+			}
+			else if (arg == "--up")
+			{
+				config.splatLoad.sourceUp = parseUpAxis(value(i, arg));
+			}
+			else if (arg == "--scale")
+			{
+				config.splatLoad.scale = std::stof(std::string(value(i, arg)));
+			}
+			else if (arg == "--test-splat-compute" || arg == "--test-splat-render")
+			{
+				arguments.mode    = arg == "--test-splat-compute" ? Mode::TestSplatCompute : Mode::TestSplatRender;
+				config.loadSplats = false;
+			}
+			else if (arg.starts_with("--"))
+			{
+				throw std::invalid_argument("unknown option " + std::string(arg) + "\n" + usage);
+			}
+			else
+			{
+				map = arg;
+			}
+		}
+
+		std::filesystem::path const directory(map);
+		config.mapDirectory = std::filesystem::is_directory(directory) ? directory : AssetPaths::getMap(map);
+		return arguments;
 	}
 }
 
-int main(int argc, char* argv[])
+int main(int argc, char** argv)
 {
 	if (Application::enableValidationLayers && std::getenv("VK_ADD_LAYER_PATH") == nullptr)
 	{
@@ -33,69 +119,14 @@ int main(int argc, char* argv[])
 
 	try
 	{
-		bool runComputeTest = false;
-		bool runRenderTest  = false;
-		AppConfig config;
+		Arguments const arguments = parseArguments(argc, argv);
+		Application app(arguments.config);
 
-		for (int i = 1; i < argc; ++i)
+		switch (arguments.mode)
 		{
-			std::string_view const arg(argv[i]);
-			if (arg == "--test-splat-compute")
-			{
-				runComputeTest = true;
-				config.skipSceneLoad = true;
-			}
-			else if (arg == "--test-splat-render")
-			{
-				runRenderTest = true;
-				config.skipSceneLoad = true;
-			}
-			else if (arg == "--no-demo")
-			{
-				config.showDemo = false;
-			}
-			else if (arg == "--splat")
-			{
-				if (i + 1 >= argc)
-				{
-					throw std::invalid_argument("Missing path after --splat");
-				}
-				config.splatPath = std::filesystem::path(argv[++i]);
-			}
-			else if (arg == "--up")
-			{
-				if (i + 1 >= argc)
-				{
-					throw std::invalid_argument("Missing axis after --up (expected -y, y, or z)");
-				}
-				config.splatUp = parseUpAxis(argv[++i]);
-			}
-			else if (arg == "--scale")
-			{
-				if (i + 1 >= argc)
-				{
-					throw std::invalid_argument("Missing factor after --scale");
-				}
-				config.splatScale = std::stof(argv[++i]);
-			}
-			else
-			{
-				throw std::invalid_argument("Unknown argument: " + std::string(arg));
-			}
-		}
-
-		Application app(config);
-		if (runComputeTest)
-		{
-			splat::runComputeSelfTest(app.getVulkanContext());
-		}
-		else if (runRenderTest)
-		{
-			splat::runRenderSelfTest(app.getVulkanContext());
-		}
-		else
-		{
-			app.run();
+		case Mode::Run:              app.run(); break;
+		case Mode::TestSplatCompute: splat::runComputeSelfTest(app.getVulkanContext()); break;
+		case Mode::TestSplatRender:  splat::runRenderSelfTest(app.getVulkanContext()); break;
 		}
 	}
 	catch (const std::exception& e)

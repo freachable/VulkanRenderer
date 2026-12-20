@@ -3,6 +3,8 @@
 #include "assets/AssetPaths.hpp"
 #include "graphics/gpu/Shader.hpp"
 
+#include <imgui.h>
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -154,4 +156,9 @@ void SplatRenderer::recordBlended(FeatureFrame const& frame) const
 	renderPipeline.bindDescriptorSets(frame.commandBuffer, descriptorSets);
 
 	frame.commandBuffer.drawIndirect(computePipeline.getIndirectBuffer(), 0, 1, sizeof(DrawIndirectCommand));
+}
+
+void SplatRenderer::buildUi() const
+{
+	ImGui::Text("Gaussians: %u", computePipeline.getUploadedCount());
 }

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "splat/SplatTypes.h"
+#include "splat/SplatTypes.hpp"
 
 #include <filesystem>
 #include <span>

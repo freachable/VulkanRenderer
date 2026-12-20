@@ -1,14 +1,14 @@
 #include "Application.hpp"
-
 #include "assets/AssetPaths.hpp"
-#include "splat/compute/SplatComputeSelfTest.hpp"
+#include "ui/StatsPanel.hpp"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <iostream>
 #include <optional>
-#include <utility>
 
 namespace
 {
@@ -21,7 +21,7 @@ namespace
 		constexpr std::array<char const*, 2> requiredDeviceExtensions =
 		{
 			vk::KHRSwapchainExtensionName,
-			vk::KHRPushDescriptorExtensionName
+			vk::KHRPushDescriptorExtensionName  // vk_radix_sort (splat depth sort)
 		};
 
 		return VulkanContext(VulkanContextConfig
@@ -46,67 +46,79 @@ namespace
 		});
 	}
 
-	splat::LoadedSplatCloud loadInitialSplatCloud(AppConfig const& config)
+	// Above the map's south-west corner, looking at its center, with speed and clip planes for its size.
+	void placeCameraOverMap(Camera& camera, MapScene const& map)
 	{
-		if (config.skipSceneLoad)
+		glm::vec2 const size   = map.data.size;
+		float const     extent = std::max(size.x, size.y);
+		float const     top    = highestPoint(map);
+
+		camera.lookAt({ -0.45f * size.x, -0.45f * size.y, top + 0.35f * extent }, { 0.0f, 0.0f, top * 0.25f });
+		camera.setMoveSpeed(extent / 10.0f);
+		camera.setClipRange(0.5f, 4.0f * extent);
+	}
+
+	// From above and to the side, far enough that the whole cloud fits in the field of view.
+	void placeCameraOverSplats(Camera& camera, splat::SplatBounds const& bounds)
+	{
+		glm::vec3 const center   = 0.5f * (bounds.min + bounds.max);
+		float const     radius   = std::max(0.1f, 0.5f * glm::length(bounds.max - bounds.min));
+		float const     distance = 1.15f * radius / std::sin(glm::radians(22.5f));
+
+		camera.lookAt(center + glm::normalize(glm::vec3(1.0f, 1.0f, 0.7f)) * distance, center);
+		camera.setMoveSpeed(radius / 2.0f);
+		camera.setClipRange(0.01f * distance, 4.0f * distance);
+	}
+
+	// The --splat file, else the default file if there is one, else no splats.
+	splat::LoadedSplatCloud loadSplats(ApplicationConfig const& config)
+	{
+		if (!config.loadSplats)
 		{
 			return {};
 		}
 
-		splat::PlyLoadOptions const loadOptions
+		std::filesystem::path const path = config.splatPath.value_or(AssetPaths::defaultGaussianPath());
+		if (!config.splatPath && !std::filesystem::exists(path))
 		{
-			.sourceUp = config.splatUp,
-			.scale    = config.splatScale
-		};
-
-		if (config.splatPath)
-		{
-			splat::LoadedSplatCloud cloud = splat::loadPly(*config.splatPath, loadOptions);
-			std::cout << "[Splat] Loaded " << cloud.gaussians.size() << " gaussians from " << config.splatPath->string() << '\n';
-			return cloud;
+			std::cout << "[Splat] No splat file given and none at " << path.string() << "; drawing no splats.\n";
+			return {};
 		}
 
-		std::filesystem::path const defaultPath = AssetPaths::defaultGaussianPath();
-		if (std::filesystem::exists(defaultPath))
-		{
-			splat::LoadedSplatCloud cloud = splat::loadPly(defaultPath, loadOptions);
-			std::cout << "[Splat] Loaded " << cloud.gaussians.size() << " gaussians from " << defaultPath.string() << '\n';
-			return cloud;
-		}
-
-		splat::SyntheticCloud synthetic = splat::generateSyntheticCloud(10000);
-		splat::SplatBounds const bounds = splat::computeBounds(synthetic.gaussians);
-		std::cout << "[Splat] No .ply found at " << defaultPath.string()
-		          << "; using synthetic fallback (" << synthetic.gaussians.size() << " gaussians).\n";
-		return splat::LoadedSplatCloud
-		{
-			.gaussians = std::move(synthetic.gaussians),
-			.bounds    = bounds
-		};
+		splat::LoadedSplatCloud cloud = splat::loadPly(path, config.splatLoad);
+		std::cout << "[Splat] Loaded " << cloud.gaussians.size() << " gaussians from " << path.string() << '\n';
+		return cloud;
 	}
 }
 
-Application::Application(AppConfig const& config)
-	: window({ .width = WIDTH, .height = HEIGHT, .title = "Vulkan" })
+Application::Application(ApplicationConfig const& config)
+	: map(loadMapScene(config.mapDirectory))
+	, splats(loadSplats(config))
+	, window({ .width = WIDTH, .height = HEIGHT, .title = "Vulkan" })
+	, ui(window)
 	, vulkanContext(createVulkanContext(window))
 	, renderContext(createRenderContext(vulkanContext, window))
-	, initialCloud(loadInitialSplatCloud(config))
-	, renderer(vulkanContext, renderContext, initialCloud.gaussians, config.showDemo)
+	, renderer(vulkanContext, renderContext, ui,
+	           { .map = map, .mapConfig = config.mapConfig, .drawMap = config.drawMap, .splats = splats.gaussians })
 {
-	if (!config.showDemo && initialCloud.bounds.valid)
-	{
-		camera.frameBounds(initialCloud.bounds.min, initialCloud.bounds.max);
-	}
-
-	// GPU upload is complete inside Renderer; release CPU-side Gaussians.
-	initialCloud.gaussians.clear();
-	initialCloud.gaussians.shrink_to_fit();
-
 	// The renderer only gets a const RenderContext, so the callback is wired up here.
 	renderContext.setOnSwapchainRecreated([this](Swapchain const& swapchain)
 	{
 		renderer.onSwapchainRecreated(swapchain);
 	});
+
+	if (!config.drawMap && splats.bounds.valid)
+	{
+		placeCameraOverSplats(camera, splats.bounds);
+	}
+	else
+	{
+		placeCameraOverMap(camera, map);
+	}
+
+	// The renderer has uploaded them.
+	splats.gaussians.clear();
+	splats.gaussians.shrink_to_fit();
 }
 
 void Application::run()
@@ -121,7 +133,14 @@ void Application::run()
 		float const dt = std::chrono::duration<float>(now - lastTime).count();
 		lastTime = now;
 
-		camera.update(window, dt);
+		ui.beginFrame();
+		camera.update(window, dt, ui.wantsMouse());
+		// Looking only starts on a click outside the UI, so applying this from the next frame is enough.
+		ui.setMouseEnabled(!camera.isLooking());
+		buildStatsPanel(camera);
+		renderer.buildUi();
+		ui.endFrame();
+
 		drawFrame();
 	}
 

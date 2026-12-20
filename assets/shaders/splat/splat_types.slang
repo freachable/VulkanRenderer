@@ -1,4 +1,4 @@
-// Mirrors src/splat/SplatTypes.h (std430 layout).
+// Mirrors src/splat/SplatTypes.hpp (std430 layout).
 
 struct Gaussian
 {

@@ -6,7 +6,7 @@
 #include "graphics/renderer/FrameUniformSets.hpp"
 #include "graphics/renderer/FrameUniforms.hpp"
 #include "graphics/vulkan/Barriers.hpp"
-#include "splat/SplatTypes.h"
+#include "splat/SplatTypes.hpp"
 #include "splat/io/PlyLoader.hpp"
 #include "splat/render/SplatRenderer.hpp"
 

@@ -2,6 +2,8 @@
 
 #include "graphics/vulkan/Barriers.hpp"
 
+#include <imgui.h>
+
 namespace
 {
 	glm::vec3 const sunDirection = glm::normalize(glm::vec3(0.3f, 0.4f, 1.0f));
@@ -45,18 +47,21 @@ namespace
 	}
 }
 
-Renderer::Renderer(VulkanContext const& context, RenderContext const& renderContext, std::span<Gaussian const> gaussians, bool showDemo)
+Renderer::Renderer(VulkanContext const& context, RenderContext const& renderContext, UiContext const& uiContext,
+                   RendererScene const& scene)
 	: depthBuffer(context, renderContext.getSwapchain().getExtent())
 	, frameUniformSets(context, renderContext.getFramesInFlight())
+	, profiler(context, renderContext.getFramesInFlight())
 	, featureSetup
 	{
 		.formats        = { .color = renderContext.getSwapchain().getSurfaceFormat().format, .depth = depthBuffer.getFormat() },
 		.framesInFlight = renderContext.getFramesInFlight(),
 		.frameSetLayout = frameUniformSets.getLayout()
 	}
-	, demo(context, featureSetup)
-	, splats(context, featureSetup, gaussians)
-	, showDemo(showDemo)
+	, map(context, featureSetup, scene.map, scene.mapConfig)
+	, splats(context, featureSetup, scene.splats)
+	, ui(context, featureSetup, uiContext)
+	, drawMap(scene.drawMap)
 {
 }
 
@@ -65,8 +70,12 @@ void Renderer::onSwapchainRecreated(Swapchain const& swapchain)
 	depthBuffer.recreate(swapchain.getExtent());
 }
 
+// The whole frame, in order. Each feature call is a profiler scope named after the feature.
 void Renderer::draw(Frame const& frame, Camera const& camera)
 {
+	// RenderContext::beginFrame() has waited for this frame slot's fence, so its old timings are ready.
+	profiler.beginFrame(frame.commandBuffer, frame.frameIndex);
+
 	FrameUniforms const uniforms = makeFrameUniforms(frame.extent, camera);
 
 	FeatureFrame const featureFrame
@@ -78,19 +87,37 @@ void Renderer::draw(Frame const& frame, Camera const& camera)
 		.uniforms      = uniforms
 	};
 
+	auto const frameScope = profiler.scope(featureFrame, "Frame");
+
+	// Compute pass: splat projection and depth sort.
 	memoryBarrier(frame.commandBuffer, previousFrameReadsBeforeCompute);
-
-	splats.recordCompute(featureFrame);
-
+	{
+		auto const scope = profiler.scope(featureFrame, "Splats (compute)");
+		splats.recordCompute(featureFrame);
+	}
 	memoryBarrier(frame.commandBuffer, computeWritesBeforeGraphics);
 
 	beginRendering(frame);
 
-	if (showDemo)
+	// Opaque: depth test + write.
+	if (drawMap)
 	{
-		demo.recordOpaque(featureFrame);
+		auto const scope = profiler.scope(featureFrame, "Map");
+		map.recordOpaque(featureFrame);
 	}
-	splats.recordBlended(featureFrame);
+
+	// Blended, after every opaque draw: depth test, no depth write.
+	{
+		auto const scope = profiler.scope(featureFrame, "Splats");
+		splats.recordBlended(featureFrame);
+	}
+
+	// Overlay, last: over everything, no depth.
+	{
+		auto const scope = profiler.scope(featureFrame, "UI");
+		ui.recordOverlay(featureFrame);
+	}
+
 	frame.commandBuffer.endRendering();
 }
 
@@ -151,4 +178,65 @@ void Renderer::beginRendering(Frame const& frame)
 
 	commandBuffer.setViewport(0, vk::Viewport(0.0f, static_cast<float>(frame.extent.height), static_cast<float>(frame.extent.width), -static_cast<float>(frame.extent.height), 0.0f, 1.0f));
 	commandBuffer.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), frame.extent));
+}
+
+void Renderer::buildUi()
+{
+	ImGui::SetNextWindowPos({ 10.0f, 80.0f }, ImGuiCond_FirstUseEver);
+	ImGui::Begin("Renderer", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+
+	if (ImGui::CollapsingHeader("Timings", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		buildTimingsTable();
+	}
+
+	if (ImGui::CollapsingHeader("Map", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		ImGui::Checkbox("Draw map", &drawMap);
+		map.buildUi();
+	}
+
+	if (ImGui::CollapsingHeader("Splats", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		splats.buildUi();
+	}
+
+	ImGui::End();
+}
+
+// One row per profiler scope: "Frame" (the whole frame) first, then each feature inside it.
+void Renderer::buildTimingsTable() const
+{
+	if (!ImGui::BeginTable("timings", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit))
+	{
+		return;
+	}
+
+	ImGui::TableSetupColumn("Scope");
+	ImGui::TableSetupColumn("CPU ms");
+	ImGui::TableSetupColumn("GPU ms");
+	ImGui::TableHeadersRow();
+
+	for (ProfileTiming const& timing : profiler.getTimings())
+	{
+		ImGui::TableNextRow();
+		ImGui::TableNextColumn();
+		ImGui::TextUnformatted(timing.name.c_str());
+		ImGui::TableNextColumn();
+		ImGui::Text("%6.3f", timing.cpuMs);
+		ImGui::TableNextColumn();
+		if (timing.gpuMs >= 0.0f)
+		{
+			ImGui::Text("%6.3f", timing.gpuMs);
+		}
+		else
+		{
+			ImGui::TextDisabled("n/a");
+		}
+	}
+
+	ImGui::EndTable();
+
+	ImGui::TextDisabled("Averaged over %u frames. %s", FrameProfiler::framesPerAverage,
+		profiler.hasGpuTimestamps() ? "GPU times per feature are approximate." : "This GPU queue has no timestamps.");
 }
