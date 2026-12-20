@@ -135,6 +135,7 @@ add_executable(${PROJECT_NAME}
   src/splat/compute/SplatComputeSelfTest.cpp
   src/splat/io/PlyLoader.cpp
   src/splat/render/SplatRenderer.cpp
+  src/splat/render/SplatRenderSelfTest.cpp
 )
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
