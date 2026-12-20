@@ -8,6 +8,10 @@
       "features": [ { "name": "wayland", "platform": "linux" } ]
     },
     "glm",
+    {
+      "name": "imgui",
+      "features": [ "glfw-binding", "vulkan-binding" ]
+    },
     "nlohmann-json",
     {
       "name": "shader-slang",

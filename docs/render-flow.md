@@ -6,6 +6,7 @@
 
 ```
 CPU   update camera -> FrameUniforms (view, proj, cameraPos, viewport)          [P4]
+      build the ImGui frame (UiContext::beginFrame/endFrame)
       cull terrain chunks + buildings against the frustum                       [P1]
 
 GPU   compute pass (no render target)
@@ -18,6 +19,7 @@ GPU   compute pass (no render target)
         4. opaque:  terrain, buildings      depth test + write                  [P1]
         5. splats:  billboards, back to front, depth test, no depth write,
                     alpha blending over the meshes = compositing               [P3]
+        6. overlay: ImGui, no depth, over everything
       present                                                                   [P4]
 ```
 
@@ -54,13 +56,27 @@ public:
     MapRenderer(VulkanContext const&, FeatureSetup const&, MapScene const&, MapRendererConfig const&);
     void recordOpaque(FeatureFrame const&);         // inside the graphics pass, depth write on
 };
+
+class UiRenderer                                    // src/ui/render/
+{
+public:
+    UiRenderer(VulkanContext const&, FeatureSetup const&);
+    void recordOverlay(FeatureFrame const&);        // last in the graphics pass, no depth
+};
 ```
+
+The UI uses Dear ImGui (vcpkg port `imgui`, GLFW and Vulkan backends). `UiContext` (`src/ui/`)
+owns the ImGui context and GLFW input; `Application` is created with it before the `Renderer`,
+builds the widgets between `ui.beginFrame()` and `ui.endFrame()` each frame, and passes
+`ui.wantsMouse()` to the camera so clicks on UI windows don't turn it. `UiRenderer` wraps ImGui's
+Vulkan backend, which keeps its own pipeline, descriptor pool and font texture. A feature that
+wants a panel calls the ImGui API between those two calls.
 
 A feature builds its pipelines from `FeatureSetup` (`Pipeline::graphics()` / `Pipeline::compute()`),
 binds `frame.frameSet` as set 0 and keeps its own descriptor set 1. `Application` loads the scene
 data (`loadMapScene()`) and hands it to the `Renderer`, which passes it to the features.
 
-Done in the framework: `FeatureSetup` / `FeatureFrame` and the opaque phase, `GraphicsPipelineConfig`
+Done in the framework: `FeatureSetup` / `FeatureFrame`, the opaque and overlay phases, `GraphicsPipelineConfig`
 (depth, blend, cull, optional vertex input), compute pipelines, storage buffers, and the
 `geometryShader` device feature (used by the building pipeline).
 

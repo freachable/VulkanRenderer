@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <optional>
 
+#include <imgui.h>
+
 namespace
 {
 	constexpr uint32_t WIDTH = 1280;
@@ -57,6 +59,7 @@ namespace
 Application::Application(ApplicationConfig const& config)
 	: map(loadMapScene(config.mapDirectory))
 	, window({ .width = WIDTH, .height = HEIGHT, .title = "Vulkan" })
+	, ui(window)
 	, vulkanContext(createVulkanContext(window))
 	, renderContext(createRenderContext(vulkanContext, window))
 	, renderer(vulkanContext, renderContext, { .map = map, .mapConfig = config.mapConfig })
@@ -82,11 +85,29 @@ void Application::run()
 		float const dt = std::chrono::duration<float>(now - lastTime).count();
 		lastTime = now;
 
-		camera.update(window, dt);
+		ui.beginFrame();
+		camera.update(window, dt, ui.wantsMouse());
+		buildUi();
+		ui.endFrame();
+
 		drawFrame();
 	}
 
 	vulkanContext.getDevice().waitIdle();
+}
+
+void Application::buildUi()
+{
+	ImGui::SetNextWindowPos({ 10.0f, 10.0f }, ImGuiCond_FirstUseEver);
+	ImGui::Begin("Stats", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+
+	float const fps = ImGui::GetIO().Framerate; // Averaged over the last frames.
+	ImGui::Text("%.1f FPS (%.2f ms)", fps, 1000.0f / fps);
+
+	glm::vec3 const position = camera.getPosition();
+	ImGui::Text("Camera %.1f, %.1f, %.1f", position.x, position.y, position.z);
+
+	ImGui::End();
 }
 
 void Application::drawFrame()

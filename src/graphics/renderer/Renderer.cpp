@@ -55,6 +55,7 @@ Renderer::Renderer(VulkanContext const& context, RenderContext const& renderCont
 		.frameSetLayout = frameUniformSets.getLayout()
 	}
 	, map(context, featureSetup, scene.map, scene.mapConfig)
+	, ui(context, featureSetup)
 {
 }
 
@@ -85,6 +86,10 @@ void Renderer::draw(Frame const& frame, Camera const& camera)
 	beginRendering(frame);
 
 	map.recordOpaque(featureFrame);
+
+	// Overlay phase: last, over everything, no depth.
+	ui.recordOverlay(featureFrame);
+
 	frame.commandBuffer.endRendering();
 }
 

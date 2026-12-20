@@ -8,6 +8,7 @@
 #include "map/render/MapRenderer.hpp"
 #include "platform/Window.hpp"
 #include "scene/Camera.hpp"
+#include "ui/UiContext.hpp"
 
 #include <filesystem>
 
@@ -40,6 +41,7 @@ public:
 
 private:
 	void drawFrame();
+	void buildUi();
 
 
 	// Loaded first, so a bad map fails before a window opens. Kept on the CPU for scene queries
@@ -47,6 +49,7 @@ private:
 	MapScene      map;
 
 	Window        window;
+	UiContext     ui;      // Before the renderer: its UiRenderer needs the ImGui context.
 	VulkanContext vulkanContext;
 	RenderContext renderContext;
 	Renderer      renderer;

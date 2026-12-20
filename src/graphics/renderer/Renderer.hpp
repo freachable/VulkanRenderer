@@ -9,6 +9,7 @@
 #include "map/MapScene.hpp"
 #include "map/render/MapRenderer.hpp"
 #include "scene/Camera.hpp"
+#include "ui/render/UiRenderer.hpp"
 
 // What the renderer draws. The features upload what they need; nothing here is kept.
 struct RendererScene
@@ -45,4 +46,5 @@ private:
 
 	// Declared last, so features are destroyed before the frame resources they use.
 	MapRenderer map;
+	UiRenderer  ui;
 };
