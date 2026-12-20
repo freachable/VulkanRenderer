@@ -4,8 +4,8 @@
 
 namespace splat
 {
-	// Runs standalone verification of PlyLoader (binary parsing, activations, coordinate & SH rotation)
-	// and SplatRenderer (offscreen billboard render, alpha blending, depth occlusion, 0-splat safety).
+	// Runs standalone verification of SplatRenderer
+	// (offscreen billboard render, alpha blending, depth occlusion, 0-splat safety).
 	// Throws std::runtime_error on any assertion failure.
 	void runRenderSelfTest(VulkanContext const& context);
 }

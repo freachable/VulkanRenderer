@@ -154,6 +154,17 @@ target_link_libraries(Map
 )
 
 # ---------------------------------------------------------------------------
+# Splat module on the CPU: PLY loading; no Vulkan.
+# splat/compute and splat/render (the GPU part) are compiled into the application.
+# ---------------------------------------------------------------------------
+add_library(Splat STATIC
+  src/splat/io/PlyLoader.cpp
+)
+target_link_libraries(Splat
+  PUBLIC  ProjectSettings glm::glm
+)
+
+# ---------------------------------------------------------------------------
 # Application
 # ---------------------------------------------------------------------------
 add_executable(${PROJECT_NAME}
@@ -183,7 +194,6 @@ add_executable(${PROJECT_NAME}
 
   src/map/render/MapRenderer.cpp
 
-  src/splat/io/PlyLoader.cpp
   src/splat/compute/SplatComputePipeline.cpp
   src/splat/compute/SplatComputeSelfTest.cpp
   src/splat/render/SplatRenderer.cpp
@@ -204,6 +214,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
   ProjectSettings
   Assets
   Map
+  Splat
   Vulkan::cppm
   glfw
   glm::glm
@@ -267,12 +278,18 @@ add_custom_target(Shaders DEPENDS ${SHADER_OUTPUTS})
 add_dependencies(${PROJECT_NAME} Shaders)
 
 # ---------------------------------------------------------------------------
-# CPU checks of the map module, no window or GPU needed.
-# Run with `ctest --test-dir build/windows-debug` or bin/MapCheck [map directory].
+# CPU checks of the map and splat modules, no window or GPU needed.
+# Run with `ctest --test-dir build/windows-debug`, bin/MapCheck [map directory] or bin/SplatCheck [file.ply].
+# The GPU parts of the splats are checked by VulkanRenderer --test-splat-compute / --test-splat-render.
 # ---------------------------------------------------------------------------
 add_executable(MapCheck tests/MapCheck.cpp)
 set_target_properties(MapCheck PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${RUNTIME_DIR}")
 target_link_libraries(MapCheck PRIVATE Map)
 
+add_executable(SplatCheck tests/SplatCheck.cpp)
+set_target_properties(SplatCheck PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${RUNTIME_DIR}")
+target_link_libraries(SplatCheck PRIVATE Splat)
+
 enable_testing()
 add_test(NAME MapCheck COMMAND MapCheck)
+add_test(NAME SplatCheck COMMAND SplatCheck)

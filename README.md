@@ -25,13 +25,23 @@ understand the compiler's localized include notes, and editing a header does not
 that include it.
 
 ```
-VulkanRenderer [map] [--no-lod]
+VulkanRenderer [map] [--no-lod] [--no-map] [--splat file] [--up axis] [--scale factor]
 ```
 
 `map` is a name under `assets/maps` or a map directory (default: `sample`). `--no-lod` draws every
-terrain chunk at full detail. Hold the right mouse button to look around, move with WASD, Q/E for down/up.
+terrain chunk at full detail.
+
+Gaussian splats come from a binary 3DGS `.ply`: `--splat file`, or `assets/gaussians/scene.ply` if it
+exists (`.ply` files are not in git). Without one, no splats are drawn. `--up` is the file's up axis
+(`-y` for COLMAP scenes, the default, `y` or `z`) and `--scale` scales it. `--no-map` hides the map and
+points the camera at the splats; the map can also be hidden in the Renderer window.
+
+Checks: `ctest --test-dir build/windows-debug` runs `MapCheck` and `SplatCheck` (CPU only).
+`VulkanRenderer --test-splat-compute` and `--test-splat-render` check the splat projection, sort and
+billboards on the GPU, then exit. Hold the right mouse button to look around, move with WASD, Q/E for down/up.
 The Stats window (ImGui) shows the frame rate and camera position. The Renderer window shows the CPU
 and GPU time of the frame and of each feature, and has a section per feature (the Map section toggles
-terrain LOD at runtime and shows how many chunks and buildings are visible).
+terrain LOD at runtime and shows how many chunks and buildings are visible; the Splats section shows the
+gaussian count).
 
 **Linux (NixOS):** run `devenv shell`, then `build` and `run` (see `devenv.nix`).

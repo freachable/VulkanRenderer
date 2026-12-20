@@ -1,6 +1,6 @@
 # Render flow and pipelines
 
-> The frame flow is the plan for all features; "How features plug in" describes what is built today. Struct names for splats are from P2.
+> The frame flow is the plan for all features; "How features plug in" describes what is built today. Splat structs are in `src/splat/SplatTypes.hpp`.
 
 ## One frame
 
@@ -10,8 +10,8 @@ CPU   update camera -> FrameUniforms (view, proj, cameraPos, viewport)          
       cull terrain chunks + buildings against the frustum                       [P1]
 
 GPU   compute pass (no render target)
-        1. splat projection: Gaussian3D -> ProjectedSplat2D, frustum/alpha cull [P2]
-        2. sort visible splats by depth (radix sort)                            [P2]
+        1. splat projection: Gaussian -> ProjectedSplat2D, frustum/alpha cull   [P2]
+        2. sort visible splats by depth (vk_radix_sort)                         [P2]
         3. write DrawIndirectCommand (instanceCount = visible splats)           [P2]
       barrier: compute writes -> vertex/indirect reads
 
@@ -32,8 +32,8 @@ them, and splats in front blend over the buildings.
 |---|---|---|---|---|---|---|---|
 | terrain | P1 | vert, frag | vertex buffer (pos, normal, uv), albedo texture | test + write | back | off | indexed, per run of visible chunks of one LOD level |
 | buildings | P1 | vert, geom, frag | vertex buffer (footprint triangles, base and roof height, color, wall mask) | test + write | back | off | non-indexed, per run of visible buildings |
-| splat projection | P2 | compute | SSBO Gaussian3D -> SSBO ProjectedSplat2D | - | - | - | dispatch |
-| splat sort | P2 | compute | SSBO keys/indices | - | - | - | dispatch |
+| splat projection | P2 | compute | SSBO Gaussian -> SSBO ProjectedSplat2D | - | - | - | dispatch |
+| splat sort | P2 | compute (vk_radix_sort) | SSBO keys/indices | - | - | - | dispatch |
 | splat billboards | P3 | vert, frag | no vertex buffer: SSBO ProjectedSplat2D + sorted indices | test, no write | none | premultiplied alpha | indirect |
 
 All pipelines read the camera from the same uniform buffer in descriptor set 0. Each owner keeps
@@ -66,6 +66,15 @@ public:
     void buildUi();                                 // LOD toggle, cull counts
 };
 
+class SplatRenderer                                 // src/splat/render/
+{
+public:
+    SplatRenderer(VulkanContext const&, FeatureSetup const&, std::span<Gaussian const>);
+    void recordCompute(FeatureFrame const&) const;  // project + sort (SplatComputePipeline)
+    void recordBlended(FeatureFrame const&) const;  // billboards, indirect draw
+    void buildUi() const;                           // gaussian count
+};
+
 class UiRenderer                                    // src/ui/render/
 {
 public:
@@ -76,8 +85,7 @@ public:
 
 To add a feature: add it as a member of `Renderer` (after the frame resources), build it in the
 constructor from `featureSetup`, call it at its place in `draw()` inside a profiler scope named
-after it, and call its panel from `Renderer::buildUi()`. The compute pass and the blended phase
-are marked in `draw()` for the splats.
+after it, and call its panel from `Renderer::buildUi()`.
 
 A feature builds its pipelines from `FeatureSetup` (`Pipeline::graphics()` / `Pipeline::compute()`),
 binds `frame.frameSet` as set 0 and keeps its own descriptor set 1. `Application` loads the scene
@@ -121,11 +129,12 @@ features' render classes, use it.
 
 Done in the framework: `FeatureSetup` / `FeatureFrame`, the frame with all four phases, `FrameProfiler`,
 `GraphicsPipelineConfig` (depth, blend, cull, optional vertex input), compute pipelines, storage
-buffers, and the `geometryShader` device feature (used by the building pipeline).
+buffers, the `geometryShader` device feature (used by the building pipeline), and the
+`VK_KHR_push_descriptor` extension (used by vk_radix_sort).
 
 Still open:
 
-- Indirect draws and `drawIndirectCount` (splats, P1 GPU culling).
+- `drawIndirectCount` (P1 GPU culling). Plain indirect draws are used by the splats.
 
 ## Open questions
 
