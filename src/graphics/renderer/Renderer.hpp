@@ -8,6 +8,10 @@
 #include "graphics/vulkan/Vulkan.hpp"
 #include "graphics/vulkan/VulkanContext.hpp"
 #include "scene/Camera.hpp"
+#include "splat/SplatTypes.h"
+#include "splat/render/SplatRenderer.hpp"
+
+#include <span>
 
 // Owns the frame's structure (uniforms, depth buffer, phase order and the barriers between phases)
 // and calls each feature in its phase. The RenderContext decides when a frame happens.
@@ -15,7 +19,7 @@ class Renderer
 {
 public:
 	// Uses the render context's swapchain format and frame count; it is not kept.
-	Renderer(VulkanContext const& context, RenderContext const& renderContext);
+	Renderer(VulkanContext const& context, RenderContext const& renderContext, std::span<Gaussian const> gaussians = {}, bool showDemo = true);
 
 	// no move semantics
 	Renderer(Renderer const&) = delete;
@@ -37,4 +41,6 @@ private:
 
 	// Declared last, so features are destroyed before the frame resources they use.
 	DemoMeshRenderer demo;
+	SplatRenderer    splats;
+	bool             showDemo = true;
 };

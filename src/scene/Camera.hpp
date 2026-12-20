@@ -10,6 +10,7 @@ class Camera
 {
 public:
 	void update(Window& window, float dt);
+	void frameBounds(glm::vec3 const& minBounds, glm::vec3 const& maxBounds);
 
 	glm::mat4 getView() const;
 	glm::mat4 getProjection(float aspect) const;

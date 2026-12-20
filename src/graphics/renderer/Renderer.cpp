@@ -12,14 +12,14 @@ namespace
 	{
 		.srcStage  = vk::PipelineStageFlagBits2::eDrawIndirect | vk::PipelineStageFlagBits2::eVertexShader | vk::PipelineStageFlagBits2::eFragmentShader,
 		.srcAccess = vk::AccessFlagBits2::eNone,
-		.dstStage  = vk::PipelineStageFlagBits2::eComputeShader,
+		.dstStage  = vk::PipelineStageFlagBits2::eTransfer | vk::PipelineStageFlagBits2::eComputeShader,
 		.dstAccess = vk::AccessFlagBits2::eNone
 	};
 
 	constexpr MemoryDependency computeWritesBeforeGraphics
 	{
-		.srcStage  = vk::PipelineStageFlagBits2::eComputeShader,
-		.srcAccess = vk::AccessFlagBits2::eShaderStorageWrite,
+		.srcStage  = vk::PipelineStageFlagBits2::eTransfer | vk::PipelineStageFlagBits2::eComputeShader,
+		.srcAccess = vk::AccessFlagBits2::eTransferWrite | vk::AccessFlagBits2::eShaderStorageWrite,
 		.dstStage  = vk::PipelineStageFlagBits2::eDrawIndirect | vk::PipelineStageFlagBits2::eVertexShader | vk::PipelineStageFlagBits2::eFragmentShader,
 		.dstAccess = vk::AccessFlagBits2::eIndirectCommandRead | vk::AccessFlagBits2::eShaderStorageRead
 	};
@@ -45,7 +45,7 @@ namespace
 	}
 }
 
-Renderer::Renderer(VulkanContext const& context, RenderContext const& renderContext)
+Renderer::Renderer(VulkanContext const& context, RenderContext const& renderContext, std::span<Gaussian const> gaussians, bool showDemo)
 	: depthBuffer(context, renderContext.getSwapchain().getExtent())
 	, frameUniformSets(context, renderContext.getFramesInFlight())
 	, featureSetup
@@ -55,6 +55,8 @@ Renderer::Renderer(VulkanContext const& context, RenderContext const& renderCont
 		.frameSetLayout = frameUniformSets.getLayout()
 	}
 	, demo(context, featureSetup)
+	, splats(context, featureSetup, gaussians)
+	, showDemo(showDemo)
 {
 }
 
@@ -77,15 +79,18 @@ void Renderer::draw(Frame const& frame, Camera const& camera)
 	};
 
 	memoryBarrier(frame.commandBuffer, previousFrameReadsBeforeCompute);
-	
-	// TODO: compute-call
-	
+
+	splats.recordCompute(featureFrame);
+
 	memoryBarrier(frame.commandBuffer, computeWritesBeforeGraphics);
 
 	beginRendering(frame);
 
-	// This is the viking rendering, swap for everything else
-	demo.recordOpaque(featureFrame);
+	if (showDemo)
+	{
+		demo.recordOpaque(featureFrame);
+	}
+	splats.recordBlended(featureFrame);
 	frame.commandBuffer.endRendering();
 }
 

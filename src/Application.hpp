@@ -6,6 +6,19 @@
 #include "graphics/renderer/Renderer.hpp"
 #include "platform/Window.hpp"
 #include "scene/Camera.hpp"
+#include "splat/io/PlyLoader.hpp"
+
+#include <filesystem>
+#include <optional>
+
+struct AppConfig
+{
+	std::optional<std::filesystem::path> splatPath;
+	bool                                 showDemo      = true;
+	splat::UpAxis                        splatUp       = splat::UpAxis::NegY;
+	float                                splatScale    = 1.0f;
+	bool                                 skipSceneLoad = false;
+};
 
 class Application
 {
@@ -16,7 +29,7 @@ public:
 	static constexpr bool enableValidationLayers = true;
 #endif
 
-	Application();
+	explicit Application(AppConfig const& config = {});
 
 	// Members hold references to each other (e.g. renderContext -> vulkanContext), so the object stays put.
 	Application(Application const&) = delete;
@@ -31,9 +44,10 @@ private:
 	void drawFrame();
 
 
-	Window        window;
-	VulkanContext vulkanContext;
-	RenderContext renderContext;
-	Renderer      renderer;
-	Camera        camera;
+	Window                  window;
+	VulkanContext           vulkanContext;
+	RenderContext           renderContext;
+	splat::LoadedSplatCloud initialCloud;
+	Renderer                renderer;
+	Camera                  camera;
 };

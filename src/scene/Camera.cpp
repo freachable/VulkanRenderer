@@ -44,6 +44,18 @@ void Camera::update(Window& window, float dt)
 	}
 }
 
+void Camera::frameBounds(glm::vec3 const& minBounds, glm::vec3 const& maxBounds)
+{
+	glm::vec3 const center = 0.5f * (minBounds + maxBounds);
+	float const radius = std::max(0.1f, 0.5f * glm::length(maxBounds - minBounds));
+	float const distance = (radius / std::sin(glm::radians(22.5f))) * 1.15f;
+
+	position = center + glm::normalize(glm::vec3(1.0f, 1.0f, 0.7f)) * distance;
+	glm::vec3 const dir = glm::normalize(center - position);
+	yaw = std::atan2(dir.y, dir.x);
+	pitch = glm::clamp(std::asin(dir.z), glm::radians(-89.0f), glm::radians(89.0f));
+}
+
 glm::mat4 Camera::getView() const
 {
 	return glm::lookAt(position, position + getForward(), worldUp);
