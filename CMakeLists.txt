@@ -154,15 +154,14 @@ target_link_libraries(Map
 )
 
 # ---------------------------------------------------------------------------
-# Splat module on the CPU: PLY loading, foliage placement on the map; no Vulkan.
+# Splat module on the CPU: PLY loading; no Vulkan.
 # splat/compute and splat/render (the GPU part) are compiled into the application.
 # ---------------------------------------------------------------------------
 add_library(Splat STATIC
   src/splat/io/PlyLoader.cpp
-  src/splat/placement/FoliagePlacement.cpp
 )
 target_link_libraries(Splat
-  PUBLIC  ProjectSettings glm::glm Map
+  PUBLIC  ProjectSettings glm::glm
 )
 
 # ---------------------------------------------------------------------------

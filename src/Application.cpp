@@ -1,7 +1,6 @@
 #include "Application.hpp"
 #include "assets/AssetPaths.hpp"
 #include "splat/compute/SplatComputeSelfTest.hpp"
-#include "splat/placement/FoliagePlacement.hpp"
 #include "ui/StatsPanel.hpp"
 
 #include <algorithm>
@@ -103,8 +102,13 @@ namespace
 
 	// The --splat file, else the default file if there is one, else the synthetic cloud of random splats
 	// (no file needed); placed on the map.
-	splat::LoadedSplatCloud loadSplatFile(ApplicationConfig const& config, MapScene const& map)
+	splat::LoadedSplatCloud loadSplats(ApplicationConfig const& config, MapScene const& map)
 	{
+		if (!config.loadSplats)
+		{
+			return {};
+		}
+
 		std::filesystem::path const path = config.splatPath.value_or(AssetPaths::defaultGaussianPath());
 
 		splat::LoadedSplatCloud cloud;
@@ -136,37 +140,6 @@ namespace
 		glm::vec3 const size = cloud.bounds.max - cloud.bounds.min;
 		std::cout << "[Splat] " << cloud.gaussians.size() << " gaussians from " << source
 		          << ", " << size.x << " x " << size.y << " x " << size.z << " m, placed at the map's center\n";
-		return cloud;
-	}
-
-	// The splat file plus the trees placed over the map's foliage areas.
-	splat::LoadedSplatCloud loadSplats(ApplicationConfig const& config, MapScene const& map)
-	{
-		if (!config.loadSplats)
-		{
-			return {};
-		}
-
-		splat::LoadedSplatCloud cloud = loadSplatFile(config, map);
-
-		if (config.foliageTemplates.empty())
-		{
-			return cloud;
-		}
-
-		std::vector<splat::FoliageTemplate> templates;
-		for (std::filesystem::path const& path : config.foliageTemplates)
-		{
-			// Foliage templates are made Z-up, standing at the origin.
-			templates.push_back({ splat::loadPly(path, { .sourceUp = splat::UpAxis::PosZ }).gaussians });
-		}
-
-		splat::FoliagePlacement placement = splat::placeFoliage(map.data, templates, { .density = config.foliageDensity });
-		std::cout << "[Foliage] Placed " << placement.treeCount << " trees (" << placement.gaussians.size()
-		          << " gaussians) in " << map.data.foliageAreas.size() << " foliage areas\n";
-
-		cloud.gaussians.insert(cloud.gaussians.end(), placement.gaussians.begin(), placement.gaussians.end());
-		cloud.bounds = splat::computeBounds(cloud.gaussians);
 		return cloud;
 	}
 }

@@ -26,11 +26,6 @@ struct ApplicationConfig
 	std::optional<std::filesystem::path> splatPath;
 	splat::PlyLoadOptions                splatLoad;
 	bool                                 loadSplats = true;  // Off for the GPU self-tests.
-
-	// Trees or bushes (Z-up .ply, standing at the origin) scattered over the map's foliage areas,
-	// added to the splats. Empty: no foliage.
-	std::vector<std::filesystem::path> foliageTemplates;
-	float                              foliageDensity = 1.0f;
 };
 
 class Application

@@ -1,11 +1,8 @@
-// Checks the splat module on the CPU, without a window or GPU: the PLY loader (two small PLY files
-// written to the temp directory, in different property layouts) and the foliage placement (on a small
-// test map). Run: SplatCheck [file.ply]  (also loads that file and prints its gaussian count and bounds).
-// Exit code 0 when all checks pass.
+// Checks the splat PLY loader on the CPU, without a window or GPU: two small PLY files written to the
+// temp directory, in different property layouts. Run: SplatCheck [file.ply]  (also loads that file and
+// prints its gaussian count and bounds). Exit code 0 when all checks pass.
 
-#include "map/data/MapSampling.hpp"
 #include "splat/io/PlyLoader.hpp"
-#include "splat/placement/FoliagePlacement.hpp"
 
 #include <array>
 #include <cmath>
@@ -207,54 +204,6 @@ namespace
 		std::printf("loader:    binary parsing, activations, up-axis rotation of positions, quaternions and SH\n");
 	}
 
-	// A sloped 100 x 100 m map with a 20 x 20 m wood and a 40 x 40 m park, and a two-gaussian "tree".
-	void checkFoliagePlacement()
-	{
-		MapData map;
-		map.size = { 100.0f, 100.0f };
-		map.heightField = { .width = 2, .height = 2, .heights = { 0.0f, 10.0f, 0.0f, 10.0f } };  // rises to the east
-
-		auto square = [](std::string type, glm::vec2 min, glm::vec2 max)
-		{
-			return FoliageArea{ std::move(type), { min, { max.x, min.y }, max, { min.x, max.y } }, min, max };
-		};
-		map.foliageAreas = { square("wood", { -40.0f, -40.0f }, { -20.0f, -20.0f }), square("park", { 0.0f, 0.0f }, { 40.0f, 40.0f }) };
-
-		Gaussian trunk{};
-		trunk.rotation = { 0.0f, 0.0f, 0.0f, 1.0f };
-		trunk.scale    = glm::vec3(0.1f);
-		Gaussian crown = trunk;
-		crown.center   = { 1.0f, 0.0f, 4.0f };
-		std::vector<splat::FoliageTemplate> const templates = { { { trunk, crown } } };
-
-		splat::FoliagePlacement const placement = splat::placeFoliage(map, templates, { .seed = 3 });
-
-		// 400 m² of wood at 35 m² per tree and 1600 m² of park at 90 m² per tree: about 11 + 18.
-		require(placement.treeCount >= 20 && placement.treeCount <= 31, "tree count matches the area densities, got " + std::to_string(placement.treeCount));
-		require(placement.gaussians.size() == 2 * placement.treeCount, "two gaussians per tree");
-
-		for (size_t i = 0; i < placement.gaussians.size(); i += 2)
-		{
-			Gaussian const& base = placement.gaussians[i];
-			Gaussian const& top  = placement.gaussians[i + 1];
-			glm::vec2 const xy(base.center);
-			bool const inWood = xy.x >= -40.0f && xy.x <= -20.0f && xy.y >= -40.0f && xy.y <= -20.0f;
-			bool const inPark = xy.x >= 0.0f && xy.x <= 40.0f && xy.y >= 0.0f && xy.y <= 40.0f;
-			require(inWood || inPark, "every tree stands in a foliage area");
-			require(std::abs(base.center.z - sampleTerrainHeight(map, xy)) < 1e-4f, "every tree stands on the terrain");
-
-			float const scale = base.scale.x / 0.1f;
-			require(std::abs(glm::length(top.center - base.center) - scale * std::sqrt(17.0f)) < 1e-3f, "trees are scaled as a whole");
-			require(std::abs(top.center.z - base.center.z - 4.0f * scale) < 1e-3f, "trees are turned around Z only");
-			require(std::abs(glm::length(top.rotation) - 1.0f) < 1e-4f, "rotations stay unit quaternions");
-		}
-
-		splat::FoliagePlacement const again = splat::placeFoliage(map, templates, { .seed = 3 });
-		require(again.treeCount == placement.treeCount && again.gaussians[0].center == placement.gaussians[0].center, "same seed, same trees");
-
-		std::printf("foliage:   %u trees in a wood and a park, inside the areas, on the terrain, turned around Z\n", placement.treeCount);
-	}
-
 	void checkFile(std::filesystem::path const& path)
 	{
 		splat::LoadedSplatCloud const cloud = splat::loadPly(path);
@@ -273,7 +222,6 @@ int main(int argc, char** argv)
 	try
 	{
 		checkLoader();
-		checkFoliagePlacement();
 		if (argc > 1)
 		{
 			checkFile(argv[1]);
