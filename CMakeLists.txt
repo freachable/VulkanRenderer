@@ -13,6 +13,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES ${ENABLE_CPP20_MODULE})
 # ---------------------------------------------------------------------------
 find_package(glfw3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
+find_package(imgui CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(tinyobjloader CONFIG REQUIRED)
 find_package(Stb REQUIRED)
@@ -149,6 +150,7 @@ target_link_libraries(Map
 add_executable(${PROJECT_NAME}
   src/main.cpp
   src/Application.cpp
+  src/Renderer.cpp        # owns the frame resources and the features below
 
   src/platform/Window.cpp
 
@@ -167,10 +169,14 @@ add_executable(${PROJECT_NAME}
   src/graphics/gpu/Shader.cpp
   src/graphics/gpu/Pipeline.cpp
 
-  src/graphics/renderer/Renderer.cpp
   src/graphics/renderer/FrameUniformSets.cpp
+  src/graphics/renderer/FrameProfiler.cpp
 
   src/map/render/MapRenderer.cpp
+
+  src/ui/UiContext.cpp
+  src/ui/StatsPanel.cpp
+  src/ui/render/UiRenderer.cpp
 )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
@@ -186,6 +192,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
   Vulkan::cppm
   glfw
   glm::glm
+  imgui::imgui   # with the GLFW and Vulkan backends (vcpkg features glfw-binding, vulkan-binding)
 )
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE

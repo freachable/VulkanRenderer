@@ -1,13 +1,14 @@
 #pragma once
 
+#include "Renderer.hpp"
 #include "graphics/vulkan/Vulkan.hpp"
 #include "graphics/vulkan/VulkanContext.hpp"
 #include "graphics/vulkan/RenderContext.hpp"
-#include "graphics/renderer/Renderer.hpp"
 #include "map/MapScene.hpp"
 #include "map/render/MapRenderer.hpp"
 #include "platform/Window.hpp"
 #include "scene/Camera.hpp"
+#include "ui/UiContext.hpp"
 
 #include <filesystem>
 
@@ -47,6 +48,7 @@ private:
 	MapScene      map;
 
 	Window        window;
+	UiContext     ui;
 	VulkanContext vulkanContext;
 	RenderContext renderContext;
 	Renderer      renderer;

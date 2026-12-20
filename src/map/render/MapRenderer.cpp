@@ -9,6 +9,8 @@
 #include <span>
 #include <utility>
 
+#include <imgui.h>
+
 namespace
 {
 	constexpr vk::DescriptorSetLayoutBinding albedoBinding
@@ -206,4 +208,16 @@ void MapRenderer::recordOpaque(FeatureFrame const& frame)
 			commandBuffer.draw(range.count, 1, range.first, 0);
 		}
 	}
+}
+
+void MapRenderer::buildUi()
+{
+	ImGui::Checkbox("Terrain LOD", &config.terrainLod);
+
+	// From the last recorded frame: the UI is built before this frame's recordOpaque().
+	static_assert(terrainLodLevels == 4, "update the per-level line below");
+	ImGui::Text("Terrain chunks: %u / %u visible", terrainCull.visible, terrainCull.total);
+	ImGui::Text("  per LOD level: %u %u %u %u", terrainCull.perLevel[0], terrainCull.perLevel[1],
+	            terrainCull.perLevel[2], terrainCull.perLevel[3]);
+	ImGui::Text("Buildings: %u / %u visible", buildingCull.visible, buildingCull.total);
 }

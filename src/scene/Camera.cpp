@@ -10,9 +10,9 @@ namespace
 	constexpr float mouseSensitivity = 0.003f; // Radians per pixel.
 }
 
-void Camera::update(Window& window, float dt)
+void Camera::update(Window& window, float dt, bool uiWantsMouse)
 {
-	bool const looking = window.isRightMouseDown();
+	looking = window.isRightMouseDown() && (looking || !uiWantsMouse);
 	window.setCursorCaptured(looking);
 
 	// Always consume the delta, so movement while not looking doesn't pile up.

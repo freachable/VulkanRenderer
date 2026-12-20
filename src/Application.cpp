@@ -1,4 +1,5 @@
 #include "Application.hpp"
+#include "ui/StatsPanel.hpp"
 
 #include <algorithm>
 #include <array>
@@ -57,9 +58,10 @@ namespace
 Application::Application(ApplicationConfig const& config)
 	: map(loadMapScene(config.mapDirectory))
 	, window({ .width = WIDTH, .height = HEIGHT, .title = "Vulkan" })
+	, ui(window)
 	, vulkanContext(createVulkanContext(window))
 	, renderContext(createRenderContext(vulkanContext, window))
-	, renderer(vulkanContext, renderContext, { .map = map, .mapConfig = config.mapConfig })
+	, renderer(vulkanContext, renderContext, ui, { .map = map, .mapConfig = config.mapConfig })
 {
 	// The renderer only gets a const RenderContext, so the callback is wired up here.
 	renderContext.setOnSwapchainRecreated([this](Swapchain const& swapchain)
@@ -82,7 +84,14 @@ void Application::run()
 		float const dt = std::chrono::duration<float>(now - lastTime).count();
 		lastTime = now;
 
-		camera.update(window, dt);
+		ui.beginFrame();
+		camera.update(window, dt, ui.wantsMouse());
+		// Looking only starts on a click outside the UI, so applying this from the next frame is enough.
+		ui.setMouseEnabled(!camera.isLooking());
+		buildStatsPanel(camera);
+		renderer.buildUi();
+		ui.endFrame();
+
 		drawFrame();
 	}
 

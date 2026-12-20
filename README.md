@@ -30,5 +30,8 @@ VulkanRenderer [map] [--no-lod]
 
 `map` is a name under `assets/maps` or a map directory (default: `sample`). `--no-lod` draws every
 terrain chunk at full detail. Hold the right mouse button to look around, move with WASD, Q/E for down/up.
+The Stats window (ImGui) shows the frame rate and camera position. The Renderer window shows the CPU
+and GPU time of the frame and of each feature, and has a section per feature (the Map section toggles
+terrain LOD at runtime and shows how many chunks and buildings are visible).
 
 **Linux (NixOS):** run `devenv shell`, then `build` and `run` (see `devenv.nix`).
