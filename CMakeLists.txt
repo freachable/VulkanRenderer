@@ -134,6 +134,7 @@ add_executable(${PROJECT_NAME}
   src/splat/compute/SplatComputePipeline.cpp
   src/splat/compute/SplatComputeSelfTest.cpp
   src/splat/io/PlyLoader.cpp
+  src/splat/render/SplatRenderer.cpp
 )
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
@@ -206,6 +207,7 @@ endfunction()
 
 add_slang_shader(shader)
 add_slang_shader(splat/project ENTRIES computeMain)
+add_slang_shader(splat/render)
 
 add_custom_target(Shaders DEPENDS ${SHADER_OUTPUTS})
 add_dependencies(${PROJECT_NAME} Shaders)
