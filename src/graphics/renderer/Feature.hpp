@@ -23,3 +23,22 @@ struct FeatureFrame
 	vk::DescriptorSet              frameSet;
 	FrameUniforms const&           uniforms;
 };
+
+// Called by Renderer::draw() once per phase, in this order:
+//   recordCompute  before the graphics pass, between the barriers that guard compute writes
+//   recordOpaque   in the graphics pass, depth test + write
+//   recordBlended  in the graphics pass, after every opaque draw
+//   recordOverlay  in the graphics pass, last (UI)
+// Implemented once by whoever owns the features (SceneRenderer), which calls each feature in its
+// phase. The features themselves stay plain classes. A phase with nothing to draw needs no override.
+class FrameRecorder
+{
+public:
+	virtual void recordCompute(FeatureFrame const& /*frame*/) {}
+	virtual void recordOpaque(FeatureFrame const& /*frame*/) {}
+	virtual void recordBlended(FeatureFrame const& /*frame*/) {}
+	virtual void recordOverlay(FeatureFrame const& /*frame*/) {}
+
+protected:
+	~FrameRecorder() = default;
+};

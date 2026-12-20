@@ -15,7 +15,7 @@
 
 struct MapRendererConfig
 {
-	bool terrainLod = true;  // Off: every terrain chunk is drawn at full detail.
+	bool terrainLod = true;  // Off: every terrain chunk is drawn at full detail. Can be toggled in the UI.
 };
 
 // Draws the map in the renderer's opaque phase: the terrain with the albedo texture and sun lighting,
@@ -34,6 +34,9 @@ public:
 	MapRenderer& operator=(MapRenderer&&) = delete;
 
 	void recordOpaque(FeatureFrame const& frame);
+
+	// Debug widgets in the current ImGui window: the LOD toggle and the last frame's cull counts.
+	void buildUi();
 
 private:
 	MapRendererConfig config;

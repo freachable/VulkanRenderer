@@ -41,53 +41,79 @@ their own buffers, textures and descriptor set 1.
 
 ## How features plug in (as built)
 
-The `Renderer` (`src/graphics/renderer/`) owns the frame: frame uniforms in set 0, the depth buffer,
-the barriers around the compute pass and begin/end rendering. Each feature is a plain class the
-`Renderer` owns and calls in its phase; there is no virtual interface.
+Two classes share the work:
+
+- `Renderer` (`src/graphics/renderer/`) owns the frame's structure: frame uniforms in set 0, the
+  depth buffer, the barriers around the compute pass and begin/end rendering. It knows no feature.
+  In each phase it calls a `FrameRecorder`.
+- `SceneRenderer` (`src/SceneRenderer.*`, app level) owns the `Renderer` and every feature, and is
+  the `FrameRecorder`: it decides which feature draws in which phase, and in what order. It also
+  builds the frame uniforms from the camera.
+
+Each feature is a plain class with one method per phase it draws in; only `FrameRecorder` is virtual.
 
 ```cpp
 // graphics/renderer/Feature.hpp
 struct FeatureSetup { RenderTargetFormats formats; uint32_t framesInFlight; vk::DescriptorSetLayout frameSetLayout; };
 struct FeatureFrame { commandBuffer, frameIndex, extent, frameSet, FrameUniforms const& uniforms };
 
+class FrameRecorder                                 // Renderer::draw() calls these in order
+{
+public:
+    virtual void recordCompute(FeatureFrame const&) {}  // before the graphics pass, between barriers
+    virtual void recordOpaque(FeatureFrame const&)  {}  // depth test + write
+    virtual void recordBlended(FeatureFrame const&) {}  // after all opaque draws
+    virtual void recordOverlay(FeatureFrame const&) {}  // last (UI)
+};
+
+// Features (called by SceneRenderer)
 class MapRenderer                                   // src/map/render/
 {
 public:
     MapRenderer(VulkanContext const&, FeatureSetup const&, MapScene const&, MapRendererConfig const&);
-    void recordOpaque(FeatureFrame const&);         // inside the graphics pass, depth write on
+    void recordOpaque(FeatureFrame const&);
+    void buildUi();                                 // LOD toggle, cull counts
 };
 
 class UiRenderer                                    // src/ui/render/
 {
 public:
-    UiRenderer(VulkanContext const&, FeatureSetup const&);
-    void recordOverlay(FeatureFrame const&);        // last in the graphics pass, no depth
+    UiRenderer(VulkanContext const&, FeatureSetup const&, UiContext const&);
+    void recordOverlay(FeatureFrame const&);
 };
 ```
 
-The UI uses Dear ImGui (vcpkg port `imgui`, GLFW and Vulkan backends). `UiContext` (`src/ui/`)
-owns the ImGui context and GLFW input; `Application` is created with it before the `Renderer`,
-builds the widgets between `ui.beginFrame()` and `ui.endFrame()` each frame, and passes
-`ui.wantsMouse()` to the camera so clicks on UI windows don't turn it. `UiRenderer` wraps ImGui's
-Vulkan backend, which keeps its own pipeline, descriptor pool and font texture. A feature that
-wants a panel calls the ImGui API between those two calls.
+To add a feature: build it in the `SceneRenderer` constructor from `renderer.getFeatureSetup()`,
+call it from the matching `recordX()` override, and its panel from `SceneRenderer::buildUi()`.
+The `Renderer` does not change.
 
 A feature builds its pipelines from `FeatureSetup` (`Pipeline::graphics()` / `Pipeline::compute()`),
 binds `frame.frameSet` as set 0 and keeps its own descriptor set 1. `Application` loads the scene
-data (`loadMapScene()`) and hands it to the `Renderer`, which passes it to the features.
+data (`loadMapScene()`) and hands it to the `SceneRenderer`, which passes it to the features.
 
-Done in the framework: `FeatureSetup` / `FeatureFrame`, the opaque and overlay phases, `GraphicsPipelineConfig`
-(depth, blend, cull, optional vertex input), compute pipelines, storage buffers, and the
-`geometryShader` device feature (used by the building pipeline).
+### UI
+
+The UI uses Dear ImGui (vcpkg port `imgui`, GLFW and Vulkan backends).
+
+- `UiContext` (`src/ui/`) owns the ImGui context and GLFW input.
+- `Application` calls `ui.beginFrame()` and `ui.endFrame()` each frame and passes `ui.wantsMouse()`
+  to the camera, so clicks on UI windows don't turn it. It holds no widget code.
+- In between, `buildStatsPanel()` (`src/ui/StatsPanel.*`) draws the Stats window, and
+  `SceneRenderer::buildUi()` draws the Renderer window with one section per feature (`buildUi()`).
+- `UiRenderer` takes the `UiContext` in its constructor, so it can't be created before the ImGui
+  context. It wraps ImGui's Vulkan backend, which keeps its own pipeline, descriptor pool and font texture.
+
+ImGui stays out of the CPU libraries `Map` and `Assets`: only app-level classes, such as the
+features' render classes, use it.
+
+Done in the framework: `FeatureSetup` / `FeatureFrame`, `FrameRecorder` with all four phases,
+`GraphicsPipelineConfig` (depth, blend, cull, optional vertex input), compute pipelines, storage
+buffers, and the `geometryShader` device feature (used by the building pipeline).
 
 Still open:
 
-- The compute phase: `Renderer::draw()` has the barriers and a `TODO` where features' compute calls go.
-- A blended phase after the opaque one (splat billboards, depth test without write).
 - Indirect draws and `drawIndirectCount` (splats, P1 GPU culling).
 
 ## Open questions
 
 1. Splats and meshes: do landmark splats need to write depth (e.g. for shadows), or is depth test only enough?
-2. Compute and blended phase: one `recordCompute()` / `recordBlended()` per feature, called by the
-   `Renderer` like `recordOpaque()`?

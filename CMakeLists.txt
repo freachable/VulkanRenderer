@@ -150,6 +150,7 @@ target_link_libraries(Map
 add_executable(${PROJECT_NAME}
   src/main.cpp
   src/Application.cpp
+  src/SceneRenderer.cpp   # owns the Renderer and the features below
 
   src/platform/Window.cpp
 
@@ -174,6 +175,7 @@ add_executable(${PROJECT_NAME}
   src/map/render/MapRenderer.cpp
 
   src/ui/UiContext.cpp
+  src/ui/StatsPanel.cpp
   src/ui/render/UiRenderer.cpp
 )
 

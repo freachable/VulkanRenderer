@@ -4,8 +4,6 @@
 
 namespace
 {
-	glm::vec3 const sunDirection = glm::normalize(glm::vec3(0.3f, 0.4f, 1.0f));
-
 	// Execution only (write-after-read): the previous frame may still read what compute overwrites,
 	// so compute buffers do not need one copy per frame in flight.
 	constexpr MemoryDependency previousFrameReadsBeforeCompute
@@ -23,29 +21,9 @@ namespace
 		.dstStage  = vk::PipelineStageFlagBits2::eDrawIndirect | vk::PipelineStageFlagBits2::eVertexShader | vk::PipelineStageFlagBits2::eFragmentShader,
 		.dstAccess = vk::AccessFlagBits2::eIndirectCommandRead | vk::AccessFlagBits2::eShaderStorageRead
 	};
-
-	FrameUniforms makeFrameUniforms(vk::Extent2D extent, Camera const& camera)
-	{
-		float const width  = static_cast<float>(extent.width);
-		float const height = static_cast<float>(extent.height);
-
-		glm::mat4 const view = camera.getView();
-		glm::mat4 const proj = camera.getProjection(width / height);
-
-		return
-		{
-			.view         = view,
-			.proj         = proj,
-			.viewProj     = proj * view,
-			.cameraPos    = glm::vec4(camera.getPosition(), 1.0f),
-			// Focal length in pixels: the perspective matrix holds 1 / tan(fov / 2) on its diagonal.
-			.viewport     = { width, height, proj[0][0] * width * 0.5f, proj[1][1] * height * 0.5f },
-			.sunDirection = glm::vec4(sunDirection, 0.0f)
-		};
-	}
 }
 
-Renderer::Renderer(VulkanContext const& context, RenderContext const& renderContext, RendererScene const& scene)
+Renderer::Renderer(VulkanContext const& context, RenderContext const& renderContext)
 	: depthBuffer(context, renderContext.getSwapchain().getExtent())
 	, frameUniformSets(context, renderContext.getFramesInFlight())
 	, featureSetup
@@ -54,8 +32,6 @@ Renderer::Renderer(VulkanContext const& context, RenderContext const& renderCont
 		.framesInFlight = renderContext.getFramesInFlight(),
 		.frameSetLayout = frameUniformSets.getLayout()
 	}
-	, map(context, featureSetup, scene.map, scene.mapConfig)
-	, ui(context, featureSetup)
 {
 }
 
@@ -64,10 +40,8 @@ void Renderer::onSwapchainRecreated(Swapchain const& swapchain)
 	depthBuffer.recreate(swapchain.getExtent());
 }
 
-void Renderer::draw(Frame const& frame, Camera const& camera)
+void Renderer::draw(Frame const& frame, FrameUniforms const& uniforms, FrameRecorder& recorder)
 {
-	FrameUniforms const uniforms = makeFrameUniforms(frame.extent, camera);
-
 	FeatureFrame const featureFrame
 	{
 		.commandBuffer = frame.commandBuffer,
@@ -78,18 +52,13 @@ void Renderer::draw(Frame const& frame, Camera const& camera)
 	};
 
 	memoryBarrier(frame.commandBuffer, previousFrameReadsBeforeCompute);
-	
-	// TODO: compute-call
-	
+	recorder.recordCompute(featureFrame);
 	memoryBarrier(frame.commandBuffer, computeWritesBeforeGraphics);
 
 	beginRendering(frame);
-
-	map.recordOpaque(featureFrame);
-
-	// Overlay phase: last, over everything, no depth.
-	ui.recordOverlay(featureFrame);
-
+	recorder.recordOpaque(featureFrame);
+	recorder.recordBlended(featureFrame);
+	recorder.recordOverlay(featureFrame);
 	frame.commandBuffer.endRendering();
 }
 

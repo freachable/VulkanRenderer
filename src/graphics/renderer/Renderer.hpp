@@ -3,28 +3,19 @@
 #include "graphics/gpu/DepthBuffer.hpp"
 #include "graphics/renderer/Feature.hpp"
 #include "graphics/renderer/FrameUniformSets.hpp"
+#include "graphics/renderer/FrameUniforms.hpp"
 #include "graphics/vulkan/RenderContext.hpp"
 #include "graphics/vulkan/Vulkan.hpp"
 #include "graphics/vulkan/VulkanContext.hpp"
-#include "map/MapScene.hpp"
-#include "map/render/MapRenderer.hpp"
-#include "scene/Camera.hpp"
-#include "ui/render/UiRenderer.hpp"
-
-// What the renderer draws. The features upload what they need; nothing here is kept.
-struct RendererScene
-{
-	MapScene const&   map;
-	MapRendererConfig mapConfig;
-};
 
 // Owns the frame's structure (uniforms, depth buffer, phase order and the barriers between phases)
-// and calls each feature in its phase. The RenderContext decides when a frame happens.
+// and calls a FrameRecorder in each phase. It knows no feature: which features exist and what each
+// phase draws is up to the recorder. The RenderContext decides when a frame happens.
 class Renderer
 {
 public:
 	// Uses the render context's swapchain format and frame count; it is not kept.
-	Renderer(VulkanContext const& context, RenderContext const& renderContext, RendererScene const& scene);
+	Renderer(VulkanContext const& context, RenderContext const& renderContext);
 
 	// no move semantics
 	Renderer(Renderer const&) = delete;
@@ -32,7 +23,10 @@ public:
 	Renderer(Renderer&&) = delete;
 	Renderer& operator=(Renderer&&) = delete;
 
-	void draw(Frame const& frame, Camera const& camera);
+	// What features are built with. Features must be destroyed before the renderer.
+	FeatureSetup const& getFeatureSetup() const { return featureSetup; }
+
+	void draw(Frame const& frame, FrameUniforms const& uniforms, FrameRecorder& recorder);
 	void onSwapchainRecreated(Swapchain const& swapchain);
 
 private:
@@ -43,8 +37,4 @@ private:
 
 	// Declared after depthBuffer and frameUniformSets: it is built from them.
 	FeatureSetup featureSetup;
-
-	// Declared last, so features are destroyed before the frame resources they use.
-	MapRenderer map;
-	UiRenderer  ui;
 };

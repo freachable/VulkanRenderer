@@ -22,7 +22,7 @@ namespace
 	}
 }
 
-UiRenderer::UiRenderer(VulkanContext const& context, FeatureSetup const& setup)
+UiRenderer::UiRenderer(VulkanContext const& context, FeatureSetup const& setup, UiContext const& /*ui*/)
 	: colorFormat(setup.formats.color)
 {
 	// The backend draws inside the renderer's pass, so its pipeline names the same attachments,

@@ -1,9 +1,9 @@
 #pragma once
 
+#include "SceneRenderer.hpp"
 #include "graphics/vulkan/Vulkan.hpp"
 #include "graphics/vulkan/VulkanContext.hpp"
 #include "graphics/vulkan/RenderContext.hpp"
-#include "graphics/renderer/Renderer.hpp"
 #include "map/MapScene.hpp"
 #include "map/render/MapRenderer.hpp"
 #include "platform/Window.hpp"
@@ -41,7 +41,6 @@ public:
 
 private:
 	void drawFrame();
-	void buildUi();
 
 
 	// Loaded first, so a bad map fails before a window opens. Kept on the CPU for scene queries
@@ -49,9 +48,9 @@ private:
 	MapScene      map;
 
 	Window        window;
-	UiContext     ui;      // Before the renderer: its UiRenderer needs the ImGui context.
+	UiContext     ui;
 	VulkanContext vulkanContext;
 	RenderContext renderContext;
-	Renderer      renderer;
+	SceneRenderer renderer;
 	Camera        camera;
 };
