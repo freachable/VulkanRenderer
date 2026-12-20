@@ -84,3 +84,6 @@ devenv.local.yaml
 
 # Wavefront meshes are assets, not object files
 !assets/**/*.obj
+
+
+*.ply
