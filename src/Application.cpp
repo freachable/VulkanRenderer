@@ -86,6 +86,8 @@ void Application::run()
 
 		ui.beginFrame();
 		camera.update(window, dt, ui.wantsMouse());
+		// Looking only starts on a click outside the UI, so applying this from the next frame is enough.
+		ui.setMouseEnabled(!camera.isLooking());
 		buildStatsPanel(camera);
 		renderer.buildUi();
 		ui.endFrame();

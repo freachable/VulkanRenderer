@@ -50,3 +50,18 @@ bool UiContext::wantsMouse() const
 {
 	return ImGui::GetIO().WantCaptureMouse;
 }
+
+void UiContext::setMouseEnabled(bool enabled)
+{
+	// ImGui's GLFW backend keeps sending mouse input while the cursor is disabled, so it is
+	// turned off here. NewFrame() then treats no window as hovered.
+	ImGuiIO& io = ImGui::GetIO();
+	if (enabled)
+	{
+		io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
+	}
+	else
+	{
+		io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
+	}
+}

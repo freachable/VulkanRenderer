@@ -17,6 +17,9 @@ public:
 	glm::mat4 getProjection(float aspect) const;
 	glm::vec3 getPosition() const { return position; }
 
+	// True while the right button turns the camera; the cursor is captured then.
+	bool isLooking() const { return looking; }
+
 	// Start pose, speed and clip planes for the scene (Application fits them to the map).
 	// The defaults below fit a scene of a few units around the origin.
 	void lookAt(glm::vec3 newPosition, glm::vec3 target);

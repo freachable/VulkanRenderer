@@ -32,6 +32,10 @@ public:
 	// Updated by beginFrame().
 	bool wantsMouse() const;
 
+	// Turns ImGui's mouse input off or on, from the next beginFrame(). Off while the camera has the
+	// cursor captured: the hidden cursor still moves and would otherwise hover and click widgets.
+	void setMouseEnabled(bool enabled);
+
 private:
 	ImGuiContext* context = nullptr;
 };
