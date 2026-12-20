@@ -7,7 +7,6 @@
 namespace
 {
 	constexpr glm::vec3 worldUp { 0.0f, 0.0f, 1.0f };
-	constexpr float moveSpeed        = 2.0f;   // Units per second.
 	constexpr float mouseSensitivity = 0.003f; // Radians per pixel.
 }
 
@@ -51,7 +50,16 @@ glm::mat4 Camera::getView() const
 
 glm::mat4 Camera::getProjection(float aspect) const
 {
-	return glm::perspective(glm::radians(45.0f), aspect, 0.1f, 100.0f);
+	return glm::perspective(glm::radians(45.0f), aspect, nearPlane, farPlane);
+}
+
+void Camera::lookAt(glm::vec3 newPosition, glm::vec3 target)
+{
+	glm::vec3 const direction = glm::normalize(target - newPosition);
+
+	position = newPosition;
+	yaw      = std::atan2(direction.y, direction.x);
+	pitch    = glm::clamp(std::asin(direction.z), glm::radians(-89.0f), glm::radians(89.0f));
 }
 
 glm::vec3 Camera::getForward() const

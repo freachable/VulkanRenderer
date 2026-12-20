@@ -13,6 +13,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES ${ENABLE_CPP20_MODULE})
 # ---------------------------------------------------------------------------
 find_package(glfw3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
 find_package(tinyobjloader CONFIG REQUIRED)
 find_package(Stb REQUIRED)
 find_package(Vulkan 1.4 REQUIRED)
@@ -88,6 +89,61 @@ endif()
 set(SHADER_DIR "${RUNTIME_DIR}/shaders")
 
 # ---------------------------------------------------------------------------
+# Settings every target shares
+# ---------------------------------------------------------------------------
+add_library(ProjectSettings INTERFACE)
+target_compile_features(ProjectSettings INTERFACE cxx_std_20)
+target_include_directories(ProjectSettings INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_compile_definitions(ProjectSettings INTERFACE
+  # Vulkan's clip-space depth is [0, 1], not OpenGL's [-1, 1]. Must be set before any glm include,
+  # and the same in every target, since glm's functions are inline.
+  GLM_FORCE_DEPTH_ZERO_TO_ONE
+
+  # MSVC flags std::getenv as deprecated
+  $<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>
+)
+
+# ---------------------------------------------------------------------------
+# Asset loading on the CPU (paths, OBJ, images); no Vulkan
+# ---------------------------------------------------------------------------
+add_library(Assets STATIC
+  src/assets/AssetPaths.cpp
+  src/assets/ObjLoader.cpp
+  src/assets/ImageLoader.cpp   # also compiles the stb_image implementation
+)
+target_link_libraries(Assets
+  PUBLIC  ProjectSettings glm::glm
+  PRIVATE tinyobjloader::tinyobjloader
+)
+# Public: users of Assets may call stb_image directly (map/data/MapLoader loads 16-bit heightmaps).
+target_include_directories(Assets PUBLIC ${Stb_INCLUDE_DIR})
+target_compile_definitions(Assets PRIVATE
+  "VR_ASSET_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/assets\""
+  "VR_SHADER_DIR=\"${SHADER_DIR}\""
+)
+
+# ---------------------------------------------------------------------------
+# Map module on the CPU: loading, meshes, culling, OBJ export; no Vulkan.
+# map/render (the GPU part) is compiled into the application.
+# ---------------------------------------------------------------------------
+add_library(Map STATIC
+  src/map/MapScene.cpp
+  src/map/data/MapLoader.cpp
+  src/map/data/MapSampling.cpp
+  src/map/mesh/TerrainMeshData.cpp
+  src/map/mesh/TerrainLod.cpp
+  src/map/mesh/BuildingMeshData.cpp
+  src/map/mesh/BuildingExtrusion.cpp
+  src/map/mesh/MeshConversion.cpp
+  src/map/culling/MapCulling.cpp
+  src/map/export/ObjExport.cpp
+)
+target_link_libraries(Map
+  PUBLIC  Assets
+  PRIVATE nlohmann_json::nlohmann_json
+)
+
+# ---------------------------------------------------------------------------
 # Application
 # ---------------------------------------------------------------------------
 add_executable(${PROJECT_NAME}
@@ -97,10 +153,6 @@ add_executable(${PROJECT_NAME}
   src/platform/Window.cpp
 
   src/scene/Camera.cpp
-
-  src/assets/AssetPaths.cpp
-  src/assets/ObjLoader.cpp
-  src/assets/ImageLoader.cpp
 
   src/graphics/vulkan/VulkanContext.cpp
   src/graphics/vulkan/Swapchain.cpp
@@ -118,9 +170,8 @@ add_executable(${PROJECT_NAME}
   src/graphics/renderer/Renderer.cpp
   src/graphics/renderer/FrameUniformSets.cpp
 
-  src/demo/DemoMeshRenderer.cpp
+  src/map/render/MapRenderer.cpp
 )
-target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
   CXX_STANDARD 20
@@ -129,26 +180,19 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
+  ProjectSettings
+  Assets
+  Map
   Vulkan::cppm
   glfw
   glm::glm
-  tinyobjloader::tinyobjloader
 )
-target_include_directories(${PROJECT_NAME} PRIVATE ${Stb_INCLUDE_DIR})
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE
   # Treat VK_ERROR_OUT_OF_DATE_KHR as a success code
   VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS
   "VR_VALIDATION_LAYER_DIR=\"${VALIDATION_LAYER_DIR}\""
-  "VR_ASSET_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/assets\""
-  "VR_SHADER_DIR=\"${SHADER_DIR}\""
-
-  # Vulkan's clip-space depth is [0, 1], not OpenGL's [-1, 1]. Must be set before any glm include.
-  GLM_FORCE_DEPTH_ZERO_TO_ONE
   $<$<BOOL:${ENABLE_CPP20_MODULE}>:USE_CPP20_MODULES=1>
-
-  # MSVC flags std::getenv as deprecated
-  $<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>
 )
 
 # ---------------------------------------------------------------------------
@@ -185,7 +229,20 @@ function(add_slang_shader NAME)
   set(SHADER_OUTPUTS ${SHADER_OUTPUTS} "${OUTPUT}" PARENT_SCOPE)
 endfunction()
 
-add_slang_shader(shader)
+# Map shaders, loaded as AssetPaths::getShader("map/terrain") and "map/building".
+add_slang_shader(map/terrain)
+add_slang_shader(map/building ENTRIES vertMain geomMain fragMain)
 
 add_custom_target(Shaders DEPENDS ${SHADER_OUTPUTS})
 add_dependencies(${PROJECT_NAME} Shaders)
+
+# ---------------------------------------------------------------------------
+# CPU checks of the map module, no window or GPU needed.
+# Run with `ctest --test-dir build/windows-debug` or bin/MapCheck [map directory].
+# ---------------------------------------------------------------------------
+add_executable(MapCheck tests/MapCheck.cpp)
+set_target_properties(MapCheck PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${RUNTIME_DIR}")
+target_link_libraries(MapCheck PRIVATE Map)
+
+enable_testing()
+add_test(NAME MapCheck COMMAND MapCheck)

@@ -1,5 +1,6 @@
 #include "Application.hpp"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -39,19 +40,34 @@ namespace
 			}
 		});
 	}
+
+	// Above the map's south-west corner, looking at its center, with speed and clip planes for its size.
+	void placeCameraOverMap(Camera& camera, MapScene const& map)
+	{
+		glm::vec2 const size   = map.data.size;
+		float const     extent = std::max(size.x, size.y);
+		float const     top    = highestPoint(map);
+
+		camera.lookAt({ -0.45f * size.x, -0.45f * size.y, top + 0.35f * extent }, { 0.0f, 0.0f, top * 0.25f });
+		camera.setMoveSpeed(extent / 10.0f);
+		camera.setClipRange(0.5f, 4.0f * extent);
+	}
 }
 
-Application::Application()
-	: window({ .width = WIDTH, .height = HEIGHT, .title = "Vulkan" })
+Application::Application(ApplicationConfig const& config)
+	: map(loadMapScene(config.mapDirectory))
+	, window({ .width = WIDTH, .height = HEIGHT, .title = "Vulkan" })
 	, vulkanContext(createVulkanContext(window))
 	, renderContext(createRenderContext(vulkanContext, window))
-	, renderer(vulkanContext, renderContext)
+	, renderer(vulkanContext, renderContext, { .map = map, .mapConfig = config.mapConfig })
 {
 	// The renderer only gets a const RenderContext, so the callback is wired up here.
 	renderContext.setOnSwapchainRecreated([this](Swapchain const& swapchain)
 	{
 		renderer.onSwapchainRecreated(swapchain);
 	});
+
+	placeCameraOverMap(camera, map);
 }
 
 void Application::run()

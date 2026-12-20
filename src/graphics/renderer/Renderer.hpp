@@ -1,13 +1,21 @@
 #pragma once
 
-#include "demo/DemoMeshRenderer.hpp"
 #include "graphics/gpu/DepthBuffer.hpp"
 #include "graphics/renderer/Feature.hpp"
 #include "graphics/renderer/FrameUniformSets.hpp"
 #include "graphics/vulkan/RenderContext.hpp"
 #include "graphics/vulkan/Vulkan.hpp"
 #include "graphics/vulkan/VulkanContext.hpp"
+#include "map/MapScene.hpp"
+#include "map/render/MapRenderer.hpp"
 #include "scene/Camera.hpp"
+
+// What the renderer draws. The features upload what they need; nothing here is kept.
+struct RendererScene
+{
+	MapScene const&   map;
+	MapRendererConfig mapConfig;
+};
 
 // Owns the frame's structure (uniforms, depth buffer, phase order and the barriers between phases)
 // and calls each feature in its phase. The RenderContext decides when a frame happens.
@@ -15,7 +23,7 @@ class Renderer
 {
 public:
 	// Uses the render context's swapchain format and frame count; it is not kept.
-	Renderer(VulkanContext const& context, RenderContext const& renderContext);
+	Renderer(VulkanContext const& context, RenderContext const& renderContext, RendererScene const& scene);
 
 	// no move semantics
 	Renderer(Renderer const&) = delete;
@@ -36,5 +44,5 @@ private:
 	FeatureSetup featureSetup;
 
 	// Declared last, so features are destroyed before the frame resources they use.
-	DemoMeshRenderer demo;
+	MapRenderer map;
 };

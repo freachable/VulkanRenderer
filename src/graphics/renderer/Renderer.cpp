@@ -45,7 +45,7 @@ namespace
 	}
 }
 
-Renderer::Renderer(VulkanContext const& context, RenderContext const& renderContext)
+Renderer::Renderer(VulkanContext const& context, RenderContext const& renderContext, RendererScene const& scene)
 	: depthBuffer(context, renderContext.getSwapchain().getExtent())
 	, frameUniformSets(context, renderContext.getFramesInFlight())
 	, featureSetup
@@ -54,7 +54,7 @@ Renderer::Renderer(VulkanContext const& context, RenderContext const& renderCont
 		.framesInFlight = renderContext.getFramesInFlight(),
 		.frameSetLayout = frameUniformSets.getLayout()
 	}
-	, demo(context, featureSetup)
+	, map(context, featureSetup, scene.map, scene.mapConfig)
 {
 }
 
@@ -84,8 +84,7 @@ void Renderer::draw(Frame const& frame, Camera const& camera)
 
 	beginRendering(frame);
 
-	// This is the viking rendering, swap for everything else
-	demo.recordOpaque(featureFrame);
+	map.recordOpaque(featureFrame);
 	frame.commandBuffer.endRendering();
 }
 
