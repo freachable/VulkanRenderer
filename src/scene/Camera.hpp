@@ -15,8 +15,8 @@ public:
 	glm::mat4 getProjection(float aspect) const;
 	glm::vec3 getPosition() const { return position; }
 
-	// Start pose, speed and clip planes for scenes larger than the demo mesh (e.g. the map, p1_005).
-	// The defaults below fit the demo mesh.
+	// Start pose, speed and clip planes for the scene (Application fits them to the map).
+	// The defaults below fit a scene of a few units around the origin.
 	void lookAt(glm::vec3 newPosition, glm::vec3 target);
 	void setMoveSpeed(float unitsPerSecond) { moveSpeed = unitsPerSecond; }
 	void setClipRange(float nearDistance, float farDistance) { nearPlane = nearDistance; farPlane = farDistance; }

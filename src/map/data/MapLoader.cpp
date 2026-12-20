@@ -1,4 +1,3 @@
-// p1_006 (GitHub #10): see MapLoader.hpp.
 #include "MapLoader.hpp"
 
 #include <cmath>
@@ -12,7 +11,7 @@ namespace
 {
 	using json = nlohmann::json;
 
-	// p1_001 (GitHub #5): must match FORMAT_VERSION in tools/mapformat.py.
+	// Must match FORMAT_VERSION in tools/mapformat.py.
 	constexpr int supportedFormatVersion = 1;
 
 	json readJson(std::filesystem::path const& path)
@@ -144,42 +143,55 @@ namespace
 
 		return areas;
 	}
+
+	MapData readMapData(std::filesystem::path const& directory)
+	{
+		json const manifest = readJson(directory / "map.json");
+
+		int const version = manifest.value("version", 0);
+		if (version != supportedFormatVersion)
+		{
+			throw std::runtime_error("unsupported map format version " + std::to_string(version) + " in " + directory.string());
+		}
+
+		glm::vec2 const heightRange = readVec2(manifest.at("heightRange"));
+
+		MapData map
+		{
+			.name        = manifest.value("name", directory.filename().string()),
+			.size        = readVec2(manifest.at("size")),
+			.heightField = loadHeightField(directory / manifest.at("heightmap").get<std::string>(), heightRange.x, heightRange.y),
+			.albedoPath  = directory / manifest.at("albedo").get<std::string>()
+		};
+
+		if (map.size.x <= 0.0f || map.size.y <= 0.0f)
+		{
+			throw std::runtime_error("map size must be positive in " + directory.string());
+		}
+
+		if (manifest.contains("buildings"))
+		{
+			map.buildings = loadBuildings(directory / manifest.at("buildings").get<std::string>());
+		}
+
+		if (manifest.contains("foliage"))
+		{
+			map.foliageAreas = loadFoliage(directory / manifest.at("foliage").get<std::string>());
+		}
+
+		return map;
+	}
 }
 
 MapData loadMapData(std::filesystem::path const& directory)
 {
-	json const manifest = readJson(directory / "map.json");
-
-	int const version = manifest.value("version", 0);
-	if (version != supportedFormatVersion)
+	try
 	{
-		throw std::runtime_error("unsupported map format version " + std::to_string(version) + " in " + directory.string());
+		return readMapData(directory);
 	}
-
-	glm::vec2 const heightRange = readVec2(manifest.at("heightRange"));
-
-	MapData map
+	catch (json::exception const& e)
 	{
-		.name        = manifest.value("name", directory.filename().string()),
-		.size        = readVec2(manifest.at("size")),
-		.heightField = loadHeightField(directory / manifest.at("heightmap").get<std::string>(), heightRange.x, heightRange.y),
-		.albedoPath  = directory / manifest.at("albedo").get<std::string>()
-	};
-
-	if (map.size.x <= 0.0f || map.size.y <= 0.0f)
-	{
-		throw std::runtime_error("map size must be positive in " + directory.string());
+		// A missing key or a value of the wrong type in one of the JSON files.
+		throw std::runtime_error("bad map data in " + directory.string() + ": " + e.what());
 	}
-
-	if (manifest.contains("buildings"))
-	{
-		map.buildings = loadBuildings(directory / manifest.at("buildings").get<std::string>());
-	}
-
-	if (manifest.contains("foliage"))
-	{
-		map.foliageAreas = loadFoliage(directory / manifest.at("foliage").get<std::string>());
-	}
-
-	return map;
 }

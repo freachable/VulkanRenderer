@@ -1,4 +1,3 @@
-// p1_007 (GitHub #11)
 // Terrain: the heightmap grid, textured with the top-down albedo map.
 
 // Set 0: the renderer's FrameUniforms (viewProj, sunDirection, ...). Set 1: this pipeline's albedo.

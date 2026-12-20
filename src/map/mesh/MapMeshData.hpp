@@ -1,7 +1,7 @@
 #pragma once
 
-// p1_008 (GitHub #12): plain indexed triangle mesh, the CPU path for drawing the map without a
-// geometry shader. Made by BuildingExtrusion.hpp and MeshConversion.hpp.
+// Plain indexed triangle mesh: the map without a geometry shader, for the OBJ export and MapCheck.
+// Made by BuildingExtrusion.hpp and MeshConversion.hpp.
 
 #include <cstdint>
 #include <vector>
@@ -16,7 +16,7 @@ struct MapMeshVertex
 	glm::vec2 uv;        // Into the map's albedo texture.
 };
 
-struct MapMesh
+struct MapMeshData
 {
 	std::vector<MapMeshVertex> vertices;
 	std::vector<uint32_t>      indices;   // Triangle list, counter-clockwise seen from outside.

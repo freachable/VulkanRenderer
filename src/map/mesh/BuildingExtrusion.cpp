@@ -1,10 +1,10 @@
-// p1_008 (GitHub #12): CPU extrusion of buildings, see BuildingExtrusion.hpp.
+// CPU extrusion of buildings, see BuildingExtrusion.hpp.
 #include "BuildingExtrusion.hpp"
 #include "map/data/MapSampling.hpp"
 
-MapMesh extrudeBuildings(MapData const& map, BuildingMesh const& buildings)
+MapMeshData extrudeBuildings(MapData const& map, BuildingMeshData const& buildings)
 {
-	MapMesh mesh;
+	MapMeshData mesh;
 
 	auto addVertex = [&](glm::vec2 footprint, float height, glm::vec3 normal, glm::vec3 color)
 	{

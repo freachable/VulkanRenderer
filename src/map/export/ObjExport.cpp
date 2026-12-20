@@ -1,4 +1,4 @@
-// p1_008 (GitHub #12): OBJ export, see ObjExport.hpp.
+// OBJ export, see ObjExport.hpp.
 #include "ObjExport.hpp"
 
 #include <fstream>
@@ -17,7 +17,7 @@ namespace
 		return glm::pow(glm::clamp(c, glm::vec3(0.0f), glm::vec3(1.0f)), glm::vec3(1.0f / 2.2f));
 	}
 
-	void writeGroup(std::ofstream& obj, char const* name, char const* material, MapMesh const& mesh, size_t& vertexOffset)
+	void writeGroup(std::ofstream& obj, char const* name, char const* material, MapMeshData const& mesh, size_t& vertexOffset)
 	{
 		obj << "o " << name << "\nusemtl " << material << "\n";
 		for (MapMeshVertex const& v : mesh.vertices)
@@ -49,7 +49,7 @@ namespace
 	}
 }
 
-void writeMapObj(std::filesystem::path const& objPath, MapData const& map, MapMesh const& terrain, MapMesh const& buildings)
+void writeMapObj(std::filesystem::path const& objPath, MapData const& map, MapMeshData const& terrain, MapMeshData const& buildings)
 {
 	std::filesystem::path const directory = objPath.has_parent_path() ? objPath.parent_path() : std::filesystem::path(".");
 	std::filesystem::create_directories(directory);

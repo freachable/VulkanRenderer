@@ -41,15 +41,14 @@ flowchart TD
         LOAD["P1: loadMapData()"]
         MD[/"MapData<br/>size vec2 m, HeightField {width, height, float[] m},<br/>BuildingData[] {footprint vec2[], triangles u32[], height, color linear RGB},<br/>FoliageArea[] {type, polygon vec2[], bounds}, albedoPath"/]
         TER["P1: buildTerrainMesh()"]
-        TM[/"TerrainMesh<br/>TerrainVertex {position vec3, normal vec3, uv vec2}[],<br/>indices u32[], TerrainChunk {firstIndex, indexCount, AABB}[]"/]
+        TM[/"TerrainMeshData<br/>TerrainVertex {position vec3, normal vec3, uv vec2}[],<br/>indices u32[], TerrainChunk {AABB, grid cells}[], chunkIndices DrawRange[]"/]
         BLD["P1: buildBuildingMesh()"]
-        BM[/"BuildingMesh (geometry shader input)<br/>BuildingVertex {footprint vec2, baseHeight, roofHeight, color vec3, wallMask}[],<br/>triangle list, BuildingDraw {firstVertex, vertexCount, AABB}[]"/]
-        EXT["P1: extrudeBuildings() (CPU path)"]
-        MM[/"MapMesh<br/>MapMeshVertex {position, normal, color, uv}[], indices u32[]"/]
-        TMD["P1: terrainToMapMesh(), toMeshData()"]
-        MSD[/"MeshData (P4 format)<br/>Vertex {pos vec3, color vec3, texCoord vec2}[], indices u32[]"/]
-        GPUM["P4: Mesh, Texture"]
-        GR[/"GPU resources<br/>VkBuffer vertex + index, VkImage albedo R8G8B8A8_SRGB"/]
+        BM[/"BuildingMeshData (geometry shader input)<br/>BuildingVertex {footprint vec2, baseHeight, roofHeight, color vec3, wallMask}[],<br/>triangle list, BuildingDraw {vertices DrawRange, AABB}[]"/]
+        EXT["P1: extrudeBuildings(), terrainToMapMesh()<br/>(CPU path, on demand: MapCheck, OBJ export)"]
+        MM[/"MapMeshData<br/>MapMeshVertex {position, normal, color, uv}[], indices u32[]"/]
+        OBJ["P1: writeMapObj()"]
+        GPUM["P1: MapRenderer constructor<br/>buildTerrainLod(), Buffer, Texture (P4 classes)"]
+        GR[/"GPU resources<br/>VkBuffer terrain vertices (+ skirts) + LOD indices,<br/>VkBuffer building vertices, VkImage albedo R8G8B8A8_SRGB"/]
 
         FOL["P3: foliage placement"]
         FP[/"foliage positions in world space"/]
@@ -85,10 +84,9 @@ flowchart TD
     LOAD --> MD
     MD --> TER --> TM
     MD --> BLD --> BM
-    BM --> EXT --> MM
-    TM --> TMD
-    MM --> TMD
-    TMD --> MSD --> GPUM
+    BM --> EXT --> MM --> OBJ
+    TM --> GPUM
+    BM --> GPUM
     MD -->|"albedoPath"| GPUM
     GPUM --> GR
 
@@ -116,7 +114,7 @@ flowchart TD
 
     classDef data fill:#eef4ff,stroke:#5b7bb5,color:#000
     classDef planned stroke-dasharray: 5 5
-    class MD,TM,BM,MM,MSD,GR,FP,G3,FU,VIS,PS,SI,CD data
+    class MD,TM,BM,MM,GR,FP,G3,FU,VIS,PS,SI,CD data
     class FOL,FP,LSP,PLY,BB planned
 ```
 
@@ -133,10 +131,10 @@ flowchart TD
 | `foliage.json` | File | JSON: `type`, `polygon` [[x, y], ...] m | P1 export | P1 `loadMapData()`, then P3 |
 | `.ply` | File | Binary PLY, standard 3DGS attributes (log scale, logit opacity, SH) | 3DGS training | P3 `loadSplats()` *(planned)* |
 | `MapData` | C++ struct | `size`, `HeightField` (float m, row-major), `BuildingData[]`, `FoliageArea[]`, `albedoPath` | P1 `loadMapData()` | P1, P3, P4 |
-| `TerrainMesh` | C++ struct | `TerrainVertex{position, normal, uv}`, u32 indices, chunks with AABB | P1 `buildTerrainMesh()` | P1 |
-| `BuildingMesh` | C++ struct | `BuildingVertex{footprint, baseHeight, roofHeight, color, wallMask}` triangle list, one `BuildingDraw` per building | P1 `buildBuildingMesh()` | P1 (geometry shader, CPU extrusion) |
-| `MapMesh` | C++ struct | `MapMeshVertex{position, normal, color, uv}`, u32 indices | P1 `extrudeBuildings()` | P1 `toMeshData()`, `writeMapObj()` |
-| `MeshData` | C++ struct (P4) | `Vertex{pos, color, texCoord}`, u32 indices | P1 `toMeshData()` | P4 `Mesh` |
+| `TerrainMeshData` | C++ struct | `TerrainVertex{position, normal, uv}`, u32 indices, chunks with AABB | P1 `buildTerrainMesh()` | P1 |
+| `BuildingMeshData` | C++ struct | `BuildingVertex{footprint, baseHeight, roofHeight, color, wallMask}` triangle list, one `BuildingDraw` per building | P1 `buildBuildingMesh()` | P1 (geometry shader, CPU extrusion) |
+| `MapMeshData` | C++ struct | `MapMeshVertex{position, normal, color, uv}`, u32 indices | P1 `extrudeBuildings()` | P1 `toMeshData()`, `writeMapObj()` |
+| `MeshData` | C++ struct (P4) | `Vertex{pos, color, texCoord}`, u32 indices | P1 `toMeshData()`, on demand | P4 `Mesh` (not used for the map now) |
 | `Gaussian3D[]` | C++ / SSBO | 4 x vec4, 64 B: `posOpacity`, `scale`, `rot`, `color` | P3 `loadSplats()` *(planned)* | P2 |
 | `FrameUniforms` | UBO, set 0 | `view`, `proj`, `viewProj`, `cameraPos`, `viewport`, `sunDirection` (`common/frame.slang`) | P4 `Renderer` + `Camera` | P1, P2, P3 |
 | `ProjectedSplat2D[]` | SSBO | 4 x vec4, 64 B: `ndcCenterDepth`, `axes`, `conicOpacity`, `color` | P2 `project.slang` | P3 |
@@ -171,20 +169,23 @@ P3 (`foliage.json` to place foliage splats), P4 (`map.size` for the camera range
 
 ## Stage 3: load and build on the CPU (P1, C++)
 
-Teammates call one function, `loadMapScene()` in `src/map/MapScene.hpp`. It runs the steps below and
-returns `MapScene { data, terrain, buildings, terrainMeshData, buildingMeshData }`.
+Teammates call one function, `loadMapScene()` in `src/map/MapScene.hpp`. It loads the map, builds the
+terrain and building meshes and returns `MapScene { data, terrain, buildings }`. `Application` calls it
+once at start (the map is the first command-line argument), keeps the `MapScene` for scene queries and
+passes it to the `Renderer`, whose `MapRenderer` uploads what it draws. The CPU-extruded meshes and
+`MeshData` are built only on demand.
 
 | Function (`src/map/`) | Input | Output | Notes |
 |---|---|---|---|
-| `loadMapScene()` (`MapScene.hpp`) | Map folder | `MapScene`: all of the below | Entry point for P3 and P4 |
+| `loadMapScene()` (`MapScene.hpp`) | Map folder | `MapScene`: `MapData`, `TerrainMeshData`, `BuildingMeshData` | Entry point for P3 and P4 |
 | `loadMapData()` (`data/MapLoader.hpp`) | Map folder | `MapData` (size, `HeightField`, buildings, foliage, albedo path) | Rejects other format versions |
 | `mapWorldToUv()`, `sampleTerrainHeight()` (`data/MapSampling.hpp`) | `MapData`, world xy | uv, height | Shared helpers |
-| `buildTerrainMesh()` (`mesh/TerrainMesh.hpp`) | `MapData` | `TerrainMesh`: vertices (pos, normal, uv), indices, chunks with bounds | Grid up to 513², 32-cell chunks for culling |
-| `buildTerrainLod()` (`mesh/TerrainLod.hpp`) | `TerrainMesh` | `TerrainLod`: index ranges per chunk for 4 levels, skirt vertices | Used by `MapRenderer`; level chosen per chunk by distance (p1_014) |
-| `buildBuildingMesh()` (`mesh/BuildingMesh.hpp`) | `MapData` | `BuildingMesh`: footprint triangles + heights + wall mask, one draw per building | Input of the geometry shader |
-| `extrudeBuildings()` (`mesh/BuildingExtrusion.hpp`) | `BuildingMesh` | `MapMesh`: roofs + walls as triangles | CPU path, same rules as the geometry shader |
-| `terrainToMapMesh()`, `toMeshData()` (`mesh/MeshConversion.hpp`) | `MapMesh` | P4's `MeshData` (`Vertex{pos, color, texCoord}`, uint32 indices) | Hand-over to P4's `Mesh` |
-| `writeMapObj()` (`export/ObjExport.hpp`) | `MapMesh` | `.obj` + `.mtl` + albedo | Debug view in Blender / 3dviewer.net |
+| `buildTerrainMesh()` (`mesh/TerrainMeshData.hpp`) | `MapData` | `TerrainMeshData`: vertices (pos, normal, uv), indices, chunks with bounds | Grid up to 513², 32-cell chunks for culling |
+| `buildTerrainLod()` (`mesh/TerrainLod.hpp`) | `TerrainMeshData` | `TerrainLod`: index ranges per chunk for 4 levels, skirt vertices | Used by `MapRenderer`; level chosen per chunk by distance (p1_014) |
+| `buildBuildingMesh()` (`mesh/BuildingMeshData.hpp`) | `MapData` | `BuildingMeshData`: footprint triangles + heights + wall mask, one draw per building | Input of the geometry shader |
+| `extrudeBuildings()` (`mesh/BuildingExtrusion.hpp`) | `BuildingMeshData` | `MapMeshData`: roofs + walls as triangles | CPU path, same rules as the geometry shader |
+| `terrainToMapMesh()`, `toMeshData()` (`mesh/MeshConversion.hpp`) | `MapMeshData` | P4's `MeshData` (`Vertex{pos, color, texCoord}`, uint32 indices) | On demand, for P4's `Mesh` |
+| `writeMapObj()` (`export/ObjExport.hpp`) | `MapMeshData` | `.obj` + `.mtl` + albedo | Debug view in Blender / 3dviewer.net |
 
 ## Stage 4: splats on the CPU (P3, then P2) *(planned)*
 
@@ -198,8 +199,8 @@ returns `MapScene { data, terrain, buildings, terrainMeshData, buildingMeshData 
 
 | Class | Input | Output |
 |---|---|---|
+| `MapRenderer` (P1, uses P4's `Buffer`, `Texture`) | `MapScene` | Terrain vertex + LOD index buffers, building vertex buffer, albedo texture |
 | `Mesh` | `MeshData` | Vertex + index buffer |
-| Texture *(P4)* | `albedo.png` | Sampled image for the terrain shader |
 | `Camera`, `Renderer` | Window input | `FrameUniforms`: view, proj, viewProj, cameraPos, viewport, sunDirection (set 0) |
 
 ## Stage 6: every frame
@@ -209,8 +210,8 @@ returns `MapScene { data, terrain, buildings, terrainMeshData, buildingMeshData 
 | Frustum culling | P1 | `culling/MapCulling.hpp` (CPU) | Chunk / building bounds, view-proj | Visible draws |
 | Splat projection | P2 | `project.slang` (compute) | `Gaussian3D` SSBO, `FrameUniforms` | `ProjectedSplat2D` SSBO (NDC center + depth, axes, conic + opacity, color), `DrawIndirectCommand` |
 | Sort | P2 | `radix_sort.slang` (compute) | View-space depth keys | Sorted indices (back to front) |
-| Terrain | P1 | `mesh/terrain.slang` | Terrain buffers, albedo | Color + depth |
-| Buildings | P1 | `mesh/building.slang` (vert, geom, frag) or CPU mesh | Building buffers | Color + depth |
+| Terrain | P1 | `map/terrain.slang` | Terrain buffers, albedo | Color + depth |
+| Buildings | P1 | `map/building.slang` (vert, geom, frag) | Building buffers | Color + depth |
 | Splat billboards | P3 | billboard shader *(planned)* | `ProjectedSplat2D`, sorted indices, indirect args, depth buffer | Color, alpha-blended over the meshes |
 | Present | P4 | `Renderer` | Swapchain image | **Final frame in the window** |
 

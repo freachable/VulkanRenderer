@@ -1,8 +1,8 @@
-// p1_014 (GitHub #18): see TerrainLod.hpp.
 #include "TerrainLod.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 
 namespace
 {
@@ -19,7 +19,7 @@ namespace
 	}
 }
 
-TerrainLod buildTerrainLod(TerrainMesh const& terrain)
+TerrainLod buildTerrainLod(TerrainMeshData const& terrain)
 {
 	TerrainLod lod;
 	lod.vertices = terrain.vertices;
@@ -29,33 +29,34 @@ TerrainLod buildTerrainLod(TerrainMesh const& terrain)
 	uint32_t const rows    = terrain.rows;
 	auto vertexIndex = [columns](uint32_t i, uint32_t j) { return j * columns + i; };
 
-	// Deep enough to cover the largest height difference inside any chunk.
-	lod.skirtDepth = 1.0f;
+	// A crack along a shared edge is at most as high as the height range of that edge's vertices, which
+	// both chunks next to it contain. So each chunk's own height range is a deep enough skirt.
+	lod.skirtDepths.reserve(terrain.chunks.size());
 	for (TerrainChunk const& chunk : terrain.chunks)
 	{
-		lod.skirtDepth = std::max(lod.skirtDepth, chunk.boundsMax.z - chunk.boundsMin.z);
+		lod.skirtDepths.push_back(std::max(1.0f, chunk.boundsMax.z - chunk.boundsMin.z));
 	}
 
-	// One lowered copy per grid vertex on a chunk edge, made when first needed.
-	std::vector<uint32_t> skirtVertex(terrain.vertices.size(), ~0u);
-	auto lowered = [&](uint32_t v)
+	// One lowered copy per chunk and grid vertex on its edge, made when first needed and shared by its levels.
+	std::vector<std::unordered_map<uint32_t, uint32_t>> skirtVertices(terrain.chunks.size());
+	auto lowered = [&](size_t chunk, uint32_t v)
 	{
-		if (skirtVertex[v] == ~0u)
+		auto const [it, inserted] = skirtVertices[chunk].try_emplace(v, static_cast<uint32_t>(lod.vertices.size()));
+		if (inserted)
 		{
 			TerrainVertex copy = terrain.vertices[v];
-			copy.position.z -= lod.skirtDepth;
-			skirtVertex[v] = static_cast<uint32_t>(lod.vertices.size());
+			copy.position.z -= lod.skirtDepths[chunk];
 			lod.vertices.push_back(copy);
 		}
-		return skirtVertex[v];
+		return it->second;
 	};
 
 	// A skirt quad below the edge a -> b, in both windings so it shows from either side with
 	// back-face culling on. It keeps the edge's normal and uv, so it looks like the terrain next to it.
-	auto addSkirt = [&](uint32_t a, uint32_t b)
+	auto addSkirt = [&](size_t chunk, uint32_t a, uint32_t b)
 	{
-		uint32_t const la = lowered(a);
-		uint32_t const lb = lowered(b);
+		uint32_t const la = lowered(chunk, a);
+		uint32_t const lb = lowered(chunk, b);
 		lod.indices.insert(lod.indices.end(), { a, la, b, b, la, lb, a, b, la, b, lb, la });
 	};
 
@@ -92,16 +93,16 @@ TerrainLod buildTerrainLod(TerrainMesh const& terrain)
 
 			for (size_t a = 0; a + 1 < xs.size(); a++)
 			{
-				if (north) addSkirt(vertexIndex(xs[a], ys.front()), vertexIndex(xs[a + 1], ys.front()));
-				if (south) addSkirt(vertexIndex(xs[a], ys.back()),  vertexIndex(xs[a + 1], ys.back()));
+				if (north) addSkirt(c, vertexIndex(xs[a], ys.front()), vertexIndex(xs[a + 1], ys.front()));
+				if (south) addSkirt(c, vertexIndex(xs[a], ys.back()),  vertexIndex(xs[a + 1], ys.back()));
 			}
 			for (size_t b = 0; b + 1 < ys.size(); b++)
 			{
-				if (west) addSkirt(vertexIndex(xs.front(), ys[b]), vertexIndex(xs.front(), ys[b + 1]));
-				if (east) addSkirt(vertexIndex(xs.back(), ys[b]),  vertexIndex(xs.back(), ys[b + 1]));
+				if (west) addSkirt(c, vertexIndex(xs.front(), ys[b]), vertexIndex(xs.front(), ys[b + 1]));
+				if (east) addSkirt(c, vertexIndex(xs.back(), ys[b]),  vertexIndex(xs.back(), ys[b + 1]));
 			}
 
-			lod.chunkLevels[c][level] = { .firstIndex = first, .indexCount = static_cast<uint32_t>(lod.indices.size()) - first };
+			lod.chunkLevels[c][level] = { .first = first, .count = static_cast<uint32_t>(lod.indices.size()) - first };
 		}
 	}
 

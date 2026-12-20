@@ -1,11 +1,11 @@
 #pragma once
 
-// p1_008 (GitHub #12): CPU extrusion of the buildings, by the same rules as the geometry shader
-// (assets/shaders/mesh/building.slang): a roof per footprint triangle plus one wall per outline edge.
-// The GPU extrusion stays the goal of p1_008; this path lets the map be drawn and viewed now.
+// CPU extrusion of the buildings, by the same rules as the geometry shader
+// (assets/shaders/map/building.slang): a roof per footprint triangle plus one wall per outline edge.
+// The renderer extrudes on the GPU; this path is for the OBJ export and MapCheck.
 
 #include "map/data/MapData.hpp"
-#include "map/mesh/BuildingMesh.hpp"
-#include "map/mesh/MapMesh.hpp"
+#include "map/mesh/BuildingMeshData.hpp"
+#include "map/mesh/MapMeshData.hpp"
 
-MapMesh extrudeBuildings(MapData const& map, BuildingMesh const& buildings);
+MapMeshData extrudeBuildings(MapData const& map, BuildingMeshData const& buildings);

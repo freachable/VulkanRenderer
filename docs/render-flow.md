@@ -1,6 +1,6 @@
-# Render flow and pipelines (proposal)
+# Render flow and pipelines
 
-> Sketch by P1 for discussion, as asked in the group. Struct names for splats are from P2's message.
+> The frame flow is the plan for all features; "How features plug in" describes what is built today. Struct names for splats are from P2.
 
 ## One frame
 
@@ -28,8 +28,8 @@ them, and splats in front blend over the buildings.
 
 | Pipeline | Owner | Stages | Input | Depth | Cull | Blend | Draw |
 |---|---|---|---|---|---|---|---|
-| terrain | P1 | vert, frag | vertex buffer (pos, normal, uv), albedo texture | test + write | back | off | indexed, per visible chunk |
-| buildings | P1 | vert, frag (later + geom / mesh shader) | vertex buffer (pos, normal, color) | test + write | back | off | indexed, per visible building |
+| terrain | P1 | vert, frag | vertex buffer (pos, normal, uv), albedo texture | test + write | back | off | indexed, per run of visible chunks of one LOD level |
+| buildings | P1 | vert, geom, frag | vertex buffer (footprint triangles, base and roof height, color, wall mask) | test + write | back | off | non-indexed, per run of visible buildings |
 | splat projection | P2 | compute | SSBO Gaussian3D -> SSBO ProjectedSplat2D | - | - | - | dispatch |
 | splat sort | P2 | compute | SSBO keys/indices | - | - | - | dispatch |
 | splat billboards | P3 | vert, frag | no vertex buffer: SSBO ProjectedSplat2D + sorted indices | test, no write | none | premultiplied alpha | indirect |
@@ -37,29 +37,41 @@ them, and splats in front blend over the buildings.
 All pipelines read the camera from the same uniform buffer in descriptor set 0. Each owner keeps
 their own buffers, textures and descriptor set 1.
 
-## What the framework would need
+## How features plug in (as built)
 
-- A hook per owner, called by the Renderer every frame:
+The `Renderer` (`src/graphics/renderer/`) owns the frame: frame uniforms in set 0, the depth buffer,
+the barriers around the compute pass and begin/end rendering. Each feature is a plain class the
+`Renderer` owns and calls in its phase; there is no virtual interface.
 
-  ```cpp
-  class RenderFeature   // e.g. MapRenderer (P1), SplatRenderer (P2 + P3)
-  {
-  public:
-      virtual void update(Frame const&, Camera const&) {}                         // CPU work, uploads
-      virtual void recordCompute(vk::raii::CommandBuffer const&, Frame const&) {} // before the graphics pass
-      virtual void recordOpaque(vk::raii::CommandBuffer const&, Frame const&) {}  // depth write on
-      virtual void recordBlended(vk::raii::CommandBuffer const&, Frame const&) {} // after opaque, depth read-only
-  };
-  ```
+```cpp
+// graphics/renderer/Feature.hpp
+struct FeatureSetup { RenderTargetFormats formats; uint32_t framesInFlight; vk::DescriptorSetLayout frameSetLayout; };
+struct FeatureFrame { commandBuffer, frameIndex, extent, frameSet, FrameUniforms const& uniforms };
 
-  The Renderer owns the frame: uniforms, barriers between the compute and graphics pass,
-  begin/end rendering, and calls the features in this order.
-- `GraphicsPipelineConfig`: depth write on/off, blend mode, pipelines without vertex input.
-- A compute pipeline class and storage buffers (SSBO), plus indirect draws.
-- Device features: `geometryShader` (P1, later), `drawIndirectCount` (P1 GPU culling, maybe P2).
+class MapRenderer                                   // src/map/render/
+{
+public:
+    MapRenderer(VulkanContext const&, FeatureSetup const&, MapScene const&, MapRendererConfig const&);
+    void recordOpaque(FeatureFrame const&);         // inside the graphics pass, depth write on
+};
+```
+
+A feature builds its pipelines from `FeatureSetup` (`Pipeline::graphics()` / `Pipeline::compute()`),
+binds `frame.frameSet` as set 0 and keeps its own descriptor set 1. `Application` loads the scene
+data (`loadMapScene()`) and hands it to the `Renderer`, which passes it to the features.
+
+Done in the framework: `FeatureSetup` / `FeatureFrame` and the opaque phase, `GraphicsPipelineConfig`
+(depth, blend, cull, optional vertex input), compute pipelines, storage buffers, and the
+`geometryShader` device feature (used by the building pipeline).
+
+Still open:
+
+- The compute phase: `Renderer::draw()` has the barriers and a `TODO` where features' compute calls go.
+- A blended phase after the opaque one (splat billboards, depth test without write).
+- Indirect draws and `drawIndirectCount` (splats, P1 GPU culling).
 
 ## Open questions
 
-1. Is a `RenderFeature` interface like the one above fine for everyone, or do we prefer something else?
-2. Splats and meshes: do landmark splats need to write depth (e.g. for shadows), or is depth test only enough?
-3. Who does the barriers: the Renderer between the passes (proposed), or each feature itself?
+1. Splats and meshes: do landmark splats need to write depth (e.g. for shadows), or is depth test only enough?
+2. Compute and blended phase: one `recordCompute()` / `recordBlended()` per feature, called by the
+   `Renderer` like `recordOpaque()`?

@@ -1,11 +1,11 @@
-// p1_007 (GitHub #11): terrain mesh from the heightmap.
-#include "TerrainMesh.hpp"
+// Terrain mesh from the heightmap.
+#include "TerrainMeshData.hpp"
 #include "map/data/MapSampling.hpp"
 
 #include <algorithm>
 #include <cassert>
 
-TerrainMesh buildTerrainMesh(MapData const& map, uint32_t maxVerticesPerSide, uint32_t chunkCells)
+TerrainMeshData buildTerrainMesh(MapData const& map, uint32_t maxVerticesPerSide, uint32_t chunkCells)
 {
 	assert(maxVerticesPerSide >= 2 && chunkCells >= 1);
 
@@ -18,7 +18,7 @@ TerrainMesh buildTerrainMesh(MapData const& map, uint32_t maxVerticesPerSide, ui
 
 	auto vertexIndex = [nx](uint32_t i, uint32_t j) { return j * nx + i; };
 
-	TerrainMesh mesh;
+	TerrainMeshData mesh;
 	mesh.columns = nx;
 	mesh.rows    = ny;
 
@@ -68,9 +68,10 @@ TerrainMesh buildTerrainMesh(MapData const& map, uint32_t maxVerticesPerSide, ui
 			uint32_t const endX = std::min(cx + chunkCells, cellsX);
 			uint32_t const endY = std::min(cy + chunkCells, cellsY);
 
+			uint32_t const firstIndex = static_cast<uint32_t>(mesh.indices.size());
+
 			TerrainChunk chunk
 			{
-				.firstIndex = static_cast<uint32_t>(mesh.indices.size()),
 				.cellX      = cx,
 				.cellY      = cy,
 				.cellsWide  = endX - cx,
@@ -102,8 +103,8 @@ TerrainMesh buildTerrainMesh(MapData const& map, uint32_t maxVerticesPerSide, ui
 				}
 			}
 
-			chunk.indexCount = static_cast<uint32_t>(mesh.indices.size()) - chunk.firstIndex;
 			mesh.chunks.push_back(chunk);
+			mesh.chunkIndices.push_back({ .first = firstIndex, .count = static_cast<uint32_t>(mesh.indices.size()) - firstIndex });
 		}
 	}
 

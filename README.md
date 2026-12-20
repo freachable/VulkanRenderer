@@ -24,16 +24,19 @@ With a non-English Visual Studio, run `chcp 65001` in the prompt first. Otherwis
 understand the compiler's localized include notes, and editing a header does not rebuild the files
 that include it.
 
-The app draws the map `assets/maps/sample`; set `VR_MAP=<name>` to draw `assets/maps/<name>` instead.
-Hold the right mouse button to look around, move with WASD, Q/E for down/up. `VR_LOD=0` turns the
-terrain level of detail off, to compare the triangle counts printed in the console.
+```
+VulkanRenderer [map] [--no-lod]
+```
+
+`map` is a name under `assets/maps` or a map directory (default: `sample`). `--no-lod` draws every
+terrain chunk at full detail. Hold the right mouse button to look around, move with WASD, Q/E for down/up.
 
 **Linux:** run `devenv shell`, then `build` and `run` (see `devenv.nix`).
 
 ## Repository layout
 
 ```
-assets/       runtime data: shaders/, textures/, meshes/, maps/<name>/
+assets/       runtime data: shaders/ (common/, map/), maps/<name>/
 src/          C++: platform/, scene/, assets/, graphics/{vulkan,gpu,renderer}/, map/
 tests/        CPU checks (MapCheck)
 tools/        offline Python scripts that produce map data
@@ -67,27 +70,32 @@ P1's map module is in `src/map/`, one file per step, in the order of [docs/data-
 
 ```
 src/map/
-  MapScene.hpp           entry point: loadMapScene() loads a map and builds all meshes
+  MapScene.hpp           entry point: loadMapScene() loads a map and builds the terrain and building meshes
   data/                  MapData (types), MapLoader (map.json -> MapData), MapSampling (height, uv)
-  mesh/                  TerrainMesh, TerrainLod, BuildingMesh (geometry shader input), BuildingExtrusion (CPU),
-                         MapMesh (types), MeshConversion (-> P4's MeshData)
-  culling/               Frustum, MapCulling (CPU frustum culling, merged draw ranges)
-  render/                MapRenderer (draws the map in the renderer's opaque phase)
-  export/                ObjExport (debug view in Blender; only linked into MapCheck)
+  mesh/                  TerrainMeshData, TerrainLod, BuildingMeshData (geometry shader input), DrawRange,
+                         BuildingExtrusion (CPU), MapMeshData (types), MeshConversion (-> MeshData)
+  culling/               MapCulling (CPU frustum culling with scene/Frustum, merged draw ranges)
+  export/                ObjExport (debug view in Blender)
+  render/                MapRenderer, MapVertexLayout (the GPU part, compiled into the app)
 ```
+
+Everything but `render/` is the CPU library `Map` (no Vulkan), which the app and MapCheck link.
 
 ```cpp
 #include "map/MapScene.hpp"
 
-MapScene const map = loadMapScene(assetDir / "maps" / "sample");
-Mesh    terrain(context, map.terrainMeshData);               // P4's Mesh
-Mesh    buildings(context, map.buildingMeshData);
-Texture albedo(context, loadImage(map.data.albedoPath));     // P4's Texture
+MapScene const map = loadMapScene(AssetPaths::getMap("sample"));
 // P3: map.data.foliageAreas, sampleTerrainHeight(map.data, xy)
+// Plain meshes on demand: toMeshData(terrainToMapMesh(map.terrain)), extrudeBuildings(map.data, map.buildings)
 ```
 
-The renderer already draws the map: `Renderer` owns a `MapRenderer` (like `DemoMeshRenderer`) and
-calls `map.recordOpaque()` in the opaque phase.
+`Application` loads the map at start (before the window opens), keeps the `MapScene` for scene
+queries, places the camera above it and passes it to the `Renderer`. The `Renderer` owns a
+`MapRenderer`, a feature: it is built from `FeatureSetup`, uploads what it draws and records it in
+the opaque phase.
+
+CPU-side types end in `Data` (`MapData`, `TerrainMeshData`, like `MeshData` and `ImageData`); the
+plain names (`Mesh`, `Texture`, `Buffer`) are GPU objects in `graphics/gpu/`.
 
 ## Tests
 
@@ -106,9 +114,8 @@ draws it.
 
 ## P1: data pipeline and mesh engine
 
-P1 code is tagged with comments such as `p1_001`: the number is the P1 task number from the
-GitHub issue title (GitHub issue number = task number + 4). The first tag in a file also names
-the GitHub issue, e.g. `p1_001 (GitHub #5)`.
+Task numbers come from the GitHub issue titles (GitHub issue number = task number + 4). The code
+carries no task tags; the table below points from each task to its files.
 
 | Task | Issue | What | Status |
 |---|---|---|---|
@@ -116,13 +123,13 @@ the GitHub issue, e.g. `p1_001 (GitHub #5)`.
 | p1_002 | #6 | Sample map generator | Done (`tools/generate_sample_map.py`) |
 | p1_003 | #7 | OSM export script | Done, tested on Munich's old town; DEM input not tested yet |
 | p1_004 | #8 | One real map dataset | Area to be chosen with the team |
-| p1_005 | #9 | Integrate with the framework | Done: `MapRenderer` hooked into the opaque phase (`src/map/render/`) |
+| p1_005 | #9 | Integrate with the framework | Done: `MapRenderer` hooked into the opaque phase (`src/map/render/`), map loaded by `Application` |
 | p1_006 | #10 | Map loader | Done, checked by MapCheck |
 | p1_007 | #11 | Terrain mesh | Done: drawn with the albedo and sun lighting |
 | p1_008 | #12 | Building extrusion (geometry shader) | Done: drawn with the geometry shader; CPU extrusion (`src/map/mesh/BuildingExtrusion`) for the OBJ export |
-| p1_009 | #13 | Backface + frustum culling (CPU) | Done: back faces culled by the pipelines, chunks and buildings by `MapCulling` each frame, stats printed; checked by MapCheck |
+| p1_009 | #13 | Backface + frustum culling (CPU) | Done: back faces culled by the pipelines, chunks and buildings by `MapCulling` each frame; checked by MapCheck |
 | p1_010 to p1_013 | #14 to #17 | GPU culling, shadows, Hi-Z, mesh shaders | Not started; need framework support (see below) |
-| p1_014 | #18 | Terrain LOD | Done: 4 levels per chunk with skirts against cracks (`src/map/mesh/TerrainLod`), chosen by distance; checked by MapCheck |
+| p1_014 | #18 | Terrain LOD | Done: 4 levels per chunk with skirts against cracks (`src/map/mesh/TerrainLod`), chosen by distance, off with `--no-lod`; checked by MapCheck |
 
 What the open tasks need from the framework (to agree with P4 first):
 

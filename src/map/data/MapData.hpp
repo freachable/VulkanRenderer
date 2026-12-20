@@ -1,6 +1,6 @@
 #pragma once
 
-// p1_001 (GitHub #5): the preprocessed map in memory, as written by tools/generate_sample_map.py or
+// The preprocessed map in memory, as written by tools/generate_sample_map.py or
 // tools/osm_export.py (see docs/map-data-format.md). Types only: loading is in MapLoader.hpp,
 // height and uv lookups are in MapSampling.hpp.
 //

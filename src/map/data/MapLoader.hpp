@@ -1,6 +1,6 @@
 #pragma once
 
-// p1_006 (GitHub #10): map loader.
+// Map loader.
 
 #include "map/data/MapData.hpp"
 

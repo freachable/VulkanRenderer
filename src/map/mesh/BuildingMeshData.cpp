@@ -1,5 +1,5 @@
-// p1_008 (GitHub #12): building placement on the terrain and wall detection.
-#include "BuildingMesh.hpp"
+// Building placement on the terrain and wall detection.
+#include "BuildingMeshData.hpp"
 #include "map/data/MapSampling.hpp"
 
 #include <algorithm>
@@ -71,9 +71,9 @@ namespace
 	}
 }
 
-BuildingMesh buildBuildingMesh(MapData const& map)
+BuildingMeshData buildBuildingMesh(MapData const& map)
 {
-	BuildingMesh mesh;
+	BuildingMeshData mesh;
 
 	for (BuildingData const& building : map.buildings)
 	{
@@ -117,9 +117,9 @@ BuildingMesh buildBuildingMesh(MapData const& map)
 
 		BuildingDraw draw
 		{
-			.firstVertex = static_cast<uint32_t>(mesh.vertices.size()),
-			.boundsMin   = { boundsMin.x, boundsMin.y, baseHeight },
-			.boundsMax   = { boundsMax.x, boundsMax.y, roofHeight }
+			.vertices  = { .first = static_cast<uint32_t>(mesh.vertices.size()) },
+			.boundsMin = { boundsMin.x, boundsMin.y, baseHeight },
+			.boundsMax = { boundsMax.x, boundsMax.y, roofHeight }
 		};
 
 		for (auto const& tri : triangles)
@@ -138,7 +138,7 @@ BuildingMesh buildBuildingMesh(MapData const& map)
 			}
 		}
 
-		draw.vertexCount = static_cast<uint32_t>(mesh.vertices.size()) - draw.firstVertex;
+		draw.vertices.count = static_cast<uint32_t>(mesh.vertices.size()) - draw.vertices.first;
 		mesh.buildings.push_back(draw);
 	}
 

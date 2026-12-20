@@ -1,6 +1,6 @@
 #pragma once
 
-// p1_001 (GitHub #5), p1_006: lookups in the map's images by world position.
+// Lookups in the map's images by world position.
 
 #include "map/data/MapData.hpp"
 

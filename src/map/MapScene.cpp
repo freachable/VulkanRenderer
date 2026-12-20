@@ -1,9 +1,8 @@
-// p1_005 (GitHub #9): see MapScene.hpp.
 #include "MapScene.hpp"
 
 #include "map/data/MapLoader.hpp"
-#include "map/mesh/BuildingExtrusion.hpp"
-#include "map/mesh/MeshConversion.hpp"
+
+#include <algorithm>
 
 MapScene loadMapScene(std::filesystem::path const& directory)
 {
@@ -11,8 +10,19 @@ MapScene loadMapScene(std::filesystem::path const& directory)
 	scene.data      = loadMapData(directory);
 	scene.terrain   = buildTerrainMesh(scene.data);
 	scene.buildings = buildBuildingMesh(scene.data);
-
-	scene.terrainMeshData  = toMeshData(terrainToMapMesh(scene.terrain));
-	scene.buildingMeshData = toMeshData(extrudeBuildings(scene.data, scene.buildings));
 	return scene;
+}
+
+float highestPoint(MapScene const& scene)
+{
+	float height = 0.0f;
+	for (TerrainChunk const& chunk : scene.terrain.chunks)
+	{
+		height = std::max(height, chunk.boundsMax.z);
+	}
+	for (BuildingDraw const& building : scene.buildings.buildings)
+	{
+		height = std::max(height, building.boundsMax.z);
+	}
+	return height;
 }

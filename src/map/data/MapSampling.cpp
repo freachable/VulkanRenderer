@@ -1,11 +1,10 @@
-// p1_006 (GitHub #10): see MapSampling.hpp.
 #include "MapSampling.hpp"
 
 #include <algorithm>
 
 glm::vec2 mapWorldToUv(MapData const& map, glm::vec2 xy)
 {
-	// p1_001: u grows east, v grows south.
+	// u grows east, v grows south.
 	return { (xy.x + map.size.x * 0.5f) / map.size.x, (map.size.y * 0.5f - xy.y) / map.size.y };
 }
 

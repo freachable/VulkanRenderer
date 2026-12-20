@@ -1,9 +1,8 @@
-// p1_005 (GitHub #9), p1_008: see MeshConversion.hpp.
 #include "MeshConversion.hpp"
 
-MapMesh terrainToMapMesh(TerrainMesh const& terrain)
+MapMeshData terrainToMapMesh(TerrainMeshData const& terrain)
 {
-	MapMesh mesh;
+	MapMeshData mesh;
 	mesh.vertices.reserve(terrain.vertices.size());
 	for (TerrainVertex const& v : terrain.vertices)
 	{
@@ -13,7 +12,7 @@ MapMesh terrainToMapMesh(TerrainMesh const& terrain)
 	return mesh;
 }
 
-MeshData toMeshData(MapMesh const& mesh)
+MeshData toMeshData(MapMeshData const& mesh)
 {
 	MeshData data;
 	data.vertices.reserve(mesh.vertices.size());

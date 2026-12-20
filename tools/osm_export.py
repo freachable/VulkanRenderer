@@ -1,6 +1,6 @@
 """Exports a map area from OpenStreetMap into the renderer's data format.
 
-p1_003 (GitHub #7): OSM export script. Tested on Munich's old town (--bbox 11.570 48.134 11.580 48.140).
+Tested on Munich's old town (--bbox 11.570 48.134 11.580 48.140).
 
     pip install -r tools/requirements.txt
     python tools/osm_export.py --bbox 19.030 47.490 19.070 47.515 --out assets/maps/budapest
@@ -86,7 +86,7 @@ def parse_color(value, rng: random.Random):
     return (grey, grey, grey)
 
 
-# p1_003: the public Overpass server is often busy (502/504), so downloads are retried.
+# The public Overpass server is often busy (502/504), so downloads are retried.
 def with_retries(download, what: str, attempts: int = 4):
     for attempt in range(attempts):
         try:
@@ -131,7 +131,7 @@ def main() -> None:
                                                "e.g. https://maps.mail.ru/osm/tools/overpass/api")
     args = parser.parse_args()
 
-    # p1_003: the default server (overpass-api.de) is sometimes unreachable; mirrors serve the same data.
+    # The default server (overpass-api.de) is sometimes unreachable; mirrors serve the same data.
     if args.overpass_url:
         ox.settings.overpass_url = args.overpass_url.rstrip("/")
 
@@ -139,7 +139,7 @@ def main() -> None:
     west, south, east, north = args.bbox
     bbox = (west, south, east, north)  # osmnx 2.x order: left, bottom, right, top
 
-    # p1_001: local metric frame, UTM centered on the bbox: x east, y north (z up is the height)
+    # Local metric frame, UTM centered on the bbox: x east, y north (z up is the height)
     import geopandas as gpd
     area = gpd.GeoDataFrame(geometry=[box(west, south, east, north)], crs="EPSG:4326")
     area_utm = ox.projection.project_gdf(area)
@@ -206,7 +206,7 @@ def main() -> None:
             raise SystemExit(f"download of roads failed, nothing written: {str(error).splitlines()[0][:300]}")
         print("  no roads in this area")
 
-    # p1_003: albedo, drawn top-down with row 0 at the northern edge.
+    # Albedo, drawn top-down with row 0 at the northern edge.
     res = args.albedo_resolution
     scale_x, scale_y = res / size_x, res / size_y
     image = Image.new("RGB", (res, res), COLORS["ground"])
@@ -229,7 +229,7 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     image.save(args.out / "albedo.png")
 
-    # p1_003: heightmap from the DEM, resampled onto the bbox (row 0 = north).
+    # Heightmap from the DEM, resampled onto the bbox (row 0 = north).
     n = args.heightmap_resolution
     if args.dem:
         import rasterio

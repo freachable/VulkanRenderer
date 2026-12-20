@@ -1,6 +1,6 @@
 #pragma once
 
-// p1_009 (GitHub #13): view frustum for CPU culling of terrain chunks and buildings.
+// View frustum from a view-projection matrix, for culling on the CPU.
 
 #include <array>
 
