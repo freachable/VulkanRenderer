@@ -1,6 +1,6 @@
 #pragma once
 
-#include "SceneRenderer.hpp"
+#include "Renderer.hpp"
 #include "graphics/vulkan/Vulkan.hpp"
 #include "graphics/vulkan/VulkanContext.hpp"
 #include "graphics/vulkan/RenderContext.hpp"
@@ -51,6 +51,6 @@ private:
 	UiContext     ui;
 	VulkanContext vulkanContext;
 	RenderContext renderContext;
-	SceneRenderer renderer;
+	Renderer      renderer;
 	Camera        camera;
 };

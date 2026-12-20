@@ -2,8 +2,12 @@
 
 #include "graphics/vulkan/Barriers.hpp"
 
+#include <imgui.h>
+
 namespace
 {
+	glm::vec3 const sunDirection = glm::normalize(glm::vec3(0.3f, 0.4f, 1.0f));
+
 	// Execution only (write-after-read): the previous frame may still read what compute overwrites,
 	// so compute buffers do not need one copy per frame in flight.
 	constexpr MemoryDependency previousFrameReadsBeforeCompute
@@ -21,9 +25,30 @@ namespace
 		.dstStage  = vk::PipelineStageFlagBits2::eDrawIndirect | vk::PipelineStageFlagBits2::eVertexShader | vk::PipelineStageFlagBits2::eFragmentShader,
 		.dstAccess = vk::AccessFlagBits2::eIndirectCommandRead | vk::AccessFlagBits2::eShaderStorageRead
 	};
+
+	FrameUniforms makeFrameUniforms(vk::Extent2D extent, Camera const& camera)
+	{
+		float const width  = static_cast<float>(extent.width);
+		float const height = static_cast<float>(extent.height);
+
+		glm::mat4 const view = camera.getView();
+		glm::mat4 const proj = camera.getProjection(width / height);
+
+		return
+		{
+			.view         = view,
+			.proj         = proj,
+			.viewProj     = proj * view,
+			.cameraPos    = glm::vec4(camera.getPosition(), 1.0f),
+			// Focal length in pixels: the perspective matrix holds 1 / tan(fov / 2) on its diagonal.
+			.viewport     = { width, height, proj[0][0] * width * 0.5f, proj[1][1] * height * 0.5f },
+			.sunDirection = glm::vec4(sunDirection, 0.0f)
+		};
+	}
 }
 
-Renderer::Renderer(VulkanContext const& context, RenderContext const& renderContext)
+Renderer::Renderer(VulkanContext const& context, RenderContext const& renderContext, UiContext const& uiContext,
+                   RendererScene const& scene)
 	: depthBuffer(context, renderContext.getSwapchain().getExtent())
 	, frameUniformSets(context, renderContext.getFramesInFlight())
 	, profiler(context, renderContext.getFramesInFlight())
@@ -33,6 +58,8 @@ Renderer::Renderer(VulkanContext const& context, RenderContext const& renderCont
 		.framesInFlight = renderContext.getFramesInFlight(),
 		.frameSetLayout = frameUniformSets.getLayout()
 	}
+	, map(context, featureSetup, scene.map, scene.mapConfig)
+	, ui(context, featureSetup, uiContext)
 {
 }
 
@@ -41,10 +68,13 @@ void Renderer::onSwapchainRecreated(Swapchain const& swapchain)
 	depthBuffer.recreate(swapchain.getExtent());
 }
 
-void Renderer::draw(Frame const& frame, FrameUniforms const& uniforms, FrameRecorder& recorder)
+// The whole frame, in order. Each feature call is a profiler scope named after the feature.
+void Renderer::draw(Frame const& frame, Camera const& camera)
 {
 	// RenderContext::beginFrame() has waited for this frame slot's fence, so its old timings are ready.
 	profiler.beginFrame(frame.commandBuffer, frame.frameIndex);
+
+	FrameUniforms const uniforms = makeFrameUniforms(frame.extent, camera);
 
 	FeatureFrame const featureFrame
 	{
@@ -57,14 +87,26 @@ void Renderer::draw(Frame const& frame, FrameUniforms const& uniforms, FrameReco
 
 	auto const frameScope = profiler.scope(featureFrame, "Frame");
 
+	// Compute pass: nothing yet (splat projection and sort go here, P2).
 	memoryBarrier(frame.commandBuffer, previousFrameReadsBeforeCompute);
-	recorder.recordCompute(featureFrame);
 	memoryBarrier(frame.commandBuffer, computeWritesBeforeGraphics);
 
 	beginRendering(frame);
-	recorder.recordOpaque(featureFrame);
-	recorder.recordBlended(featureFrame);
-	recorder.recordOverlay(featureFrame);
+
+	// Opaque: depth test + write.
+	{
+		auto const scope = profiler.scope(featureFrame, "Map");
+		map.recordOpaque(featureFrame);
+	}
+
+	// Blended, after every opaque draw: nothing yet (splat billboards go here, P3).
+
+	// Overlay, last: over everything, no depth.
+	{
+		auto const scope = profiler.scope(featureFrame, "UI");
+		ui.recordOverlay(featureFrame);
+	}
+
 	frame.commandBuffer.endRendering();
 }
 
@@ -125,4 +167,59 @@ void Renderer::beginRendering(Frame const& frame)
 
 	commandBuffer.setViewport(0, vk::Viewport(0.0f, static_cast<float>(frame.extent.height), static_cast<float>(frame.extent.width), -static_cast<float>(frame.extent.height), 0.0f, 1.0f));
 	commandBuffer.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), frame.extent));
+}
+
+void Renderer::buildUi()
+{
+	ImGui::SetNextWindowPos({ 10.0f, 80.0f }, ImGuiCond_FirstUseEver);
+	ImGui::Begin("Renderer", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+
+	if (ImGui::CollapsingHeader("Timings", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		buildTimingsTable();
+	}
+
+	if (ImGui::CollapsingHeader("Map", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		map.buildUi();
+	}
+
+	ImGui::End();
+}
+
+// One row per profiler scope: "Frame" (the whole frame) first, then each feature inside it.
+void Renderer::buildTimingsTable() const
+{
+	if (!ImGui::BeginTable("timings", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit))
+	{
+		return;
+	}
+
+	ImGui::TableSetupColumn("Scope");
+	ImGui::TableSetupColumn("CPU ms");
+	ImGui::TableSetupColumn("GPU ms");
+	ImGui::TableHeadersRow();
+
+	for (ProfileTiming const& timing : profiler.getTimings())
+	{
+		ImGui::TableNextRow();
+		ImGui::TableNextColumn();
+		ImGui::TextUnformatted(timing.name.c_str());
+		ImGui::TableNextColumn();
+		ImGui::Text("%6.3f", timing.cpuMs);
+		ImGui::TableNextColumn();
+		if (timing.gpuMs >= 0.0f)
+		{
+			ImGui::Text("%6.3f", timing.gpuMs);
+		}
+		else
+		{
+			ImGui::TextDisabled("n/a");
+		}
+	}
+
+	ImGui::EndTable();
+
+	ImGui::TextDisabled("Averaged over %u frames. %s", FrameProfiler::framesPerAverage,
+		profiler.hasGpuTimestamps() ? "GPU times per feature are approximate." : "This GPU queue has no timestamps.");
 }

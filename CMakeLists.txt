@@ -150,7 +150,7 @@ target_link_libraries(Map
 add_executable(${PROJECT_NAME}
   src/main.cpp
   src/Application.cpp
-  src/SceneRenderer.cpp   # owns the Renderer and the features below
+  src/Renderer.cpp        # owns the frame resources and the features below
 
   src/platform/Window.cpp
 
@@ -169,7 +169,6 @@ add_executable(${PROJECT_NAME}
   src/graphics/gpu/Shader.cpp
   src/graphics/gpu/Pipeline.cpp
 
-  src/graphics/renderer/Renderer.cpp
   src/graphics/renderer/FrameUniformSets.cpp
   src/graphics/renderer/FrameProfiler.cpp
 

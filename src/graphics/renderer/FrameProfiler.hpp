@@ -20,9 +20,9 @@ struct ProfileTiming
 };
 
 // Measures named scopes of a frame on the CPU (steady_clock) and the GPU (timestamp queries).
-// Knows no feature: the names come from whoever opens the scopes (SceneRenderer).
+// Knows no feature: the names come from whoever opens the scopes (Renderer::draw()).
 //
-// Each frame in flight has its own range of queries. The Renderer calls beginFrame() right after the
+// Each frame in flight has its own range of queries. Renderer::draw() calls beginFrame() right after the
 // frame's fence wait, so the results that slot recorded framesInFlight frames ago are finished and
 // are read without stalling. Timings are averaged and published every few frames, so they are
 // readable in the UI.
@@ -61,7 +61,7 @@ public:
 	FrameProfiler& operator=(FrameProfiler&&) = delete;
 
 	// Collects what this frame slot measured last time, then resets its queries.
-	// Called by the Renderer after the frame's fence wait, outside the rendering pass.
+	// Called by Renderer::draw() after the frame's fence wait, outside the rendering pass.
 	void beginFrame(vk::raii::CommandBuffer const& commandBuffer, uint32_t frameIndex);
 
 	// Times everything recorded until the scope ends. Scopes may nest. Past maxScopesPerFrame,

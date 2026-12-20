@@ -25,8 +25,7 @@ namespace
 UiRenderer::UiRenderer(VulkanContext const& context, FeatureSetup const& setup, UiContext const& /*ui*/)
 	: colorFormat(setup.formats.color)
 {
-	// The backend draws inside the renderer's pass, so its pipeline names the same attachments,
-	// depth included, even though it does not use depth.
+	// The backend draws inside the renderer's pass, so its pipeline names the same attachments
 	VkPipelineRenderingCreateInfo const renderingInfo
 	{
 		.sType                   = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
@@ -43,6 +42,7 @@ UiRenderer::UiRenderer(VulkanContext const& context, FeatureSetup const& setup, 
 	info.QueueFamily         = context.getGraphicsQueueFamilyIndex();
 	info.Queue               = static_cast<VkQueue>(*context.getGraphicsQueue());
 	info.DescriptorPoolSize  = uiTextureCount;
+
 	// The backend cycles its vertex buffers over ImageCount rendered frames. The frame fences keep
 	// at most framesInFlight frames on the GPU, so that many buffers are enough (the backend wants >= 2).
 	info.MinImageCount       = std::max(setup.framesInFlight, 2u);
@@ -72,6 +72,5 @@ void UiRenderer::recordOverlay(FeatureFrame const& frame)
 	}
 
 	// Sets its own pipeline, viewport and scissor. Uploads changed textures (e.g. the font atlas)
-	// with a separate one-off submit first.
 	ImGui_ImplVulkan_RenderDrawData(drawData, static_cast<VkCommandBuffer>(*frame.commandBuffer));
 }

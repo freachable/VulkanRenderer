@@ -41,32 +41,23 @@ their own buffers, textures and descriptor set 1.
 
 ## How features plug in (as built)
 
-Two classes share the work:
+The feature set is fixed (map, splats, UI), so there is no plug-in interface. `Renderer`
+(`src/Renderer.*`, app level) owns the frame resources (frame uniforms in set 0, the depth buffer,
+the profiler) and every feature. `Renderer::draw()` is the whole frame, top to bottom: frame
+uniforms from the camera, the barriers around the compute pass, begin rendering, then each
+feature's record call in order (opaque, blended, overlay), each in a profiler scope.
 
-- `Renderer` (`src/graphics/renderer/`) owns the frame's structure: frame uniforms in set 0, the
-  depth buffer, the barriers around the compute pass and begin/end rendering. It knows no feature.
-  In each phase it calls a `FrameRecorder`.
-- `SceneRenderer` (`src/SceneRenderer.*`, app level) owns the `Renderer` and every feature, and is
-  the `FrameRecorder`: it decides which feature draws in which phase, and in what order. It also
-  builds the frame uniforms from the camera.
+The reusable pieces stay in `src/graphics/renderer/` and know no feature: `FrameUniformSets`,
+`FrameProfiler` and the structs features are built and called with.
 
-Each feature is a plain class with one method per phase it draws in; only `FrameRecorder` is virtual.
+Each feature is a plain class with one method per phase it draws in; nothing is virtual.
 
 ```cpp
 // graphics/renderer/Feature.hpp
 struct FeatureSetup { RenderTargetFormats formats; uint32_t framesInFlight; vk::DescriptorSetLayout frameSetLayout; };
 struct FeatureFrame { commandBuffer, frameIndex, extent, frameSet, FrameUniforms const& uniforms };
 
-class FrameRecorder                                 // Renderer::draw() calls these in order
-{
-public:
-    virtual void recordCompute(FeatureFrame const&) {}  // before the graphics pass, between barriers
-    virtual void recordOpaque(FeatureFrame const&)  {}  // depth test + write
-    virtual void recordBlended(FeatureFrame const&) {}  // after all opaque draws
-    virtual void recordOverlay(FeatureFrame const&) {}  // last (UI)
-};
-
-// Features (called by SceneRenderer)
+// Features (called by Renderer::draw())
 class MapRenderer                                   // src/map/render/
 {
 public:
@@ -83,13 +74,14 @@ public:
 };
 ```
 
-To add a feature: build it in the `SceneRenderer` constructor from `renderer.getFeatureSetup()`,
-call it from the matching `recordX()` override inside a profiler scope named after it, and call
-its panel from `SceneRenderer::buildUi()`. The `Renderer` does not change.
+To add a feature: add it as a member of `Renderer` (after the frame resources), build it in the
+constructor from `featureSetup`, call it at its place in `draw()` inside a profiler scope named
+after it, and call its panel from `Renderer::buildUi()`. The compute pass and the blended phase
+are marked in `draw()` for the splats.
 
 A feature builds its pipelines from `FeatureSetup` (`Pipeline::graphics()` / `Pipeline::compute()`),
 binds `frame.frameSet` as set 0 and keeps its own descriptor set 1. `Application` loads the scene
-data (`loadMapScene()`) and hands it to the `SceneRenderer`, which passes it to the features.
+data (`loadMapScene()`) and hands it to the `Renderer`, which passes it to the features.
 
 ### UI
 
@@ -99,7 +91,7 @@ The UI uses Dear ImGui (vcpkg port `imgui`, GLFW and Vulkan backends).
 - `Application` calls `ui.beginFrame()` and `ui.endFrame()` each frame and passes `ui.wantsMouse()`
   to the camera, so clicks on UI windows don't turn it. It holds no widget code.
 - In between, `buildStatsPanel()` (`src/ui/StatsPanel.*`) draws the Stats window, and
-  `SceneRenderer::buildUi()` draws the Renderer window with one section per feature (`buildUi()`).
+  `Renderer::buildUi()` draws the Renderer window with one section per feature (`buildUi()`).
 - `UiRenderer` takes the `UiContext` in its constructor, so it can't be created before the ImGui
   context. It wraps ImGui's Vulkan backend, which keeps its own pipeline, descriptor pool and font texture.
 
@@ -112,14 +104,14 @@ features' render classes, use it.
 (recording, including culling) and on the GPU (timestamp queries):
 
 ```cpp
-void SceneRenderer::recordOpaque(FeatureFrame const& frame)
+// in Renderer::draw()
 {
-    auto const scope = renderer.getProfiler().scope(frame, "Map");  // ends when it goes out of scope
-    map.recordOpaque(frame);
+    auto const scope = profiler.scope(featureFrame, "Map");  // ends when it goes out of scope
+    map.recordOpaque(featureFrame);
 }
 ```
 
-- The `Renderer` opens a "Frame" scope around the whole frame; `SceneRenderer` opens one per feature call.
+- `Renderer::draw()` opens a "Frame" scope around the whole frame and one per feature call.
 - Each frame in flight has its own query range. `Renderer::draw()` reads a slot's results right
   after `RenderContext::beginFrame()` has waited for that slot's fence, so reading never stalls.
   The results are `framesInFlight` frames old.
@@ -127,7 +119,7 @@ void SceneRenderer::recordOpaque(FeatureFrame const& frame)
 - GPU time per feature is approximate, because the GPU overlaps neighbouring work; the "Frame"
   time is accurate. If the graphics queue has no timestamps, only CPU times are shown.
 
-Done in the framework: `FeatureSetup` / `FeatureFrame`, `FrameRecorder` with all four phases, `FrameProfiler`,
+Done in the framework: `FeatureSetup` / `FeatureFrame`, the frame with all four phases, `FrameProfiler`,
 `GraphicsPipelineConfig` (depth, blend, cull, optional vertex input), compute pipelines, storage
 buffers, and the `geometryShader` device feature (used by the building pipeline).
 
