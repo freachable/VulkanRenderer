@@ -25,16 +25,22 @@ understand the compiler's localized include notes, and editing a header does not
 that include it.
 
 ```
-VulkanRenderer [map] [--no-lod] [--no-map] [--splat file] [--up axis] [--scale factor]
+VulkanRenderer [map] [--no-lod] [--no-map] [--splat file] [--up axis] [--scale factor] [--trees file]... [--tree-density f]
 ```
 
 `map` is a name under `assets/maps` or a map directory (default: `sample`). `--no-lod` draws every
 terrain chunk at full detail.
 
 Gaussian splats come from a binary 3DGS `.ply`: `--splat file`, or `assets/gaussians/scene.ply` if it
-exists (`.ply` files are not in git). Without one, no splats are drawn. `--up` is the file's up axis
-(`-y` for COLMAP scenes, the default, `y` or `z`) and `--scale` scales it. `--no-map` hides the map and
-points the camera at the splats; the map can also be hidden in the Renderer window.
+exists (`.ply` files are not in git). Without one, a synthetic cloud of 10,000 random splats is drawn
+(the cone from the GPU self-test, scaled to a third of the map's size). `--up` is the file's up axis
+(`-y` for COLMAP scenes, the default, `y` or `z`) and `--scale` scales it. The splat scene is placed
+on the map: centered on the map's middle, standing on the terrain there. "Draw map" and "Draw splats" at
+the top of the Renderer window show either or both (both by default). `--no-map` starts with the map
+hidden and the camera pointed at the splats.
+
+`--trees file` scatters copies of a Z-up tree or bush `.ply` (standing at the origin) over the map's
+parks, woods and lawns; repeat it for several kinds of trees. `--tree-density` scales how many.
 
 Checks: `ctest --test-dir build/windows-debug` runs `MapCheck` and `SplatCheck` (CPU only).
 `VulkanRenderer --test-splat-compute` and `--test-splat-render` check the splat projection, sort and

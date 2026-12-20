@@ -21,8 +21,11 @@ struct RendererScene
 {
 	MapScene const&           map;
 	MapRendererConfig         mapConfig;
-	bool                      drawMap = true; // Off: the map is loaded but not drawn. Can be toggled in the UI.
-	std::span<Gaussian const> splats;         // Uploaded once; may be empty.
+	std::span<Gaussian const> splats;            // Uploaded once; may be empty.
+
+	// Off: loaded but not drawn. Both can be toggled in the UI.
+	bool drawMap    = true;
+	bool drawSplats = true;
 };
 
 // Owns the frame resources (uniforms in set 0, depth buffer, profiler) and every feature, and
@@ -66,4 +69,5 @@ private:
 	UiRenderer    ui;
 
 	bool drawMap;
+	bool drawSplats;  // Off also skips the splat compute pass.
 };

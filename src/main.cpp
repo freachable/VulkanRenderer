@@ -15,13 +15,16 @@ namespace
 {
 	constexpr char const* usage =
 		"usage: VulkanRenderer [map] [--no-lod] [--no-map] [--splat file] [--up axis] [--scale factor]\n"
+		"                      [--trees file]... [--tree-density factor]\n"
 		"                      [--test-splat-compute | --test-splat-render]\n"
 		"  map                  a map name under assets/maps, or a map directory (default: sample)\n"
 		"  --no-lod             draw every terrain chunk at full detail\n"
 		"  --no-map             do not draw the map, and point the camera at the splats\n"
-		"  --splat file         a 3DGS .ply file (default: assets/gaussians/scene.ply, if it exists)\n"
+		"  --splat file         a 3DGS .ply file (default: assets/gaussians/scene.ply if it exists, else a synthetic cloud)\n"
 		"  --up axis            the .ply's up axis: -y (default, COLMAP), y or z\n"
 		"  --scale factor       scales the .ply (default: 1)\n"
+		"  --trees file         a Z-up tree .ply to scatter over the map's foliage areas; repeat for variety\n"
+		"  --tree-density f     scales how many trees per square meter (default: 1)\n"
 		"  --test-splat-compute run the GPU check of the splat projection and sort, then exit\n"
 		"  --test-splat-render  run the GPU check of the splat billboards and .ply loader, then exit\n";
 
@@ -84,6 +87,14 @@ namespace
 			else if (arg == "--scale")
 			{
 				config.splatLoad.scale = std::stof(std::string(value(i, arg)));
+			}
+			else if (arg == "--trees")
+			{
+				config.foliageTemplates.emplace_back(value(i, arg));
+			}
+			else if (arg == "--tree-density")
+			{
+				config.foliageDensity = std::stof(std::string(value(i, arg)));
 			}
 			else if (arg == "--test-splat-compute" || arg == "--test-splat-render")
 			{

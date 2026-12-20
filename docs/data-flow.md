@@ -50,8 +50,9 @@ flowchart TD
         GPUM["P1: MapRenderer constructor<br/>buildTerrainLod(), Buffer, Texture (P4 classes)"]
         GR[/"GPU resources<br/>VkBuffer terrain vertices (+ skirts) + LOD indices,<br/>VkBuffer building vertices, VkImage albedo R8G8B8A8_SRGB"/]
 
-        FOL["P3: foliage placement"]
-        FP[/"foliage positions in world space"/]
+        TREE[("tree templates (--trees *.ply)<br/>Z-up, standing at the origin")]
+        FOL["P3: splat::placeFoliage() (splat/placement/FoliagePlacement.hpp)<br/>trees per m² by area type, spaced apart,<br/>on the terrain, turned around Z, scaled"]
+        FP[/"Gaussian[] copies of the templates in world space"/]
         LSP["P3: splat::loadPly() (splat/io/PlyLoader.hpp)<br/>activations, up axis -> Z-up, scale"]
         G3[/"Gaussian[] (256 B each, std430)<br/>center vec3 (world Z-up), rotation vec4 (unit quaternion),<br/>scale vec3 (exp), opacity (sigmoid), f_dc vec3 (SH0), f_rest float[45] (SH1-3)"/]
         UPL["P2: SplatComputePipeline (upload)"]
@@ -90,10 +91,12 @@ flowchart TD
     MD -->|"albedoPath"| GPUM
     GPUM --> GR
 
-    MD -->|"foliageAreas"| FOL --> FP
+    MD -->|"foliageAreas, heights"| FOL --> FP
+    TREE --> FOL
     PLY --> LSP
-    FP --> LSP
-    LSP --> G3 --> UPL
+    LSP --> G3
+    FP -->|"appended"| G3
+    G3 --> UPL
 
     CAM --> FU
     FU --> CULL
@@ -115,7 +118,6 @@ flowchart TD
     classDef data fill:#eef4ff,stroke:#5b7bb5,color:#000
     classDef planned stroke-dasharray: 5 5
     class MD,TM,BM,MM,GR,FP,G3,FU,VIS,PS,SI,CD data
-    class FOL,FP planned
 ```
 
 ## Intermediate data formats
@@ -192,7 +194,8 @@ passes it to the `Renderer`, whose `MapRenderer` uploads what it draws. The CPU-
 | Function | Owner | Input | Output |
 |---|---|---|---|
 | `splat::loadPly()` (`splat/io/PlyLoader.hpp`, `Splat` library) | P3 | `.ply`, up axis (`-y`, `y`, `z`), scale | `LoadedSplatCloud`: `std::vector<Gaussian>` (world, Z-up; opacity after sigmoid, scale after exp, unit quaternion, SH rotated with the up axis) and bounds |
-| Transform into the map *(planned)* | P3 | Splat positions + landmark placement (`landmarks.json`?) / foliage areas | Gaussians in world space |
+| `splat::placeFoliage()` (`splat/placement/FoliagePlacement.hpp`, `Splat` library) | P3 | `MapData` foliage areas and heights, tree templates (`--trees`) | Copies of the templates in world space, appended to the splats. A copy per tree, no instancing yet |
+| Landmark placement *(planned)* | P3 | Splat scene + placement (`landmarks.json`?) | Gaussians in world space |
 | Upload | P2 | `Gaussian[]` (`RendererScene::splats`) | `SplatComputePipeline::inputGaussians` (SSBO, set 1 binding 0); `Application` frees the CPU copy afterwards |
 
 ## Stage 5: GPU resources (P4 framework)
@@ -219,4 +222,4 @@ passes it to the `Renderer`, whose `MapRenderer` uploads what it draws. The CPU-
 
 1. Where the splat `.ply` files come from (own training or public scenes) and who converts them (P3?).
 2. Landmark placement: a `landmarks.json` in the map folder (see map-data-format.md, open question 1)?
-3. Splat orientation: done for whole scenes with `--up` (`splat::UpAxis`); placing a scene on the map (offset, terrain height) is still open.
+3. Splat orientation: done for whole scenes with `--up` (`splat::UpAxis`); a whole scene is placed on the terrain at the map's center (`Application`). Placing several scenes at chosen spots (`landmarks.json`?) is still open.

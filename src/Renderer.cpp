@@ -62,6 +62,7 @@ Renderer::Renderer(VulkanContext const& context, RenderContext const& renderCont
 	, splats(context, featureSetup, scene.splats)
 	, ui(context, featureSetup, uiContext)
 	, drawMap(scene.drawMap)
+	, drawSplats(scene.drawSplats)
 {
 }
 
@@ -91,6 +92,7 @@ void Renderer::draw(Frame const& frame, Camera const& camera)
 
 	// Compute pass: splat projection and depth sort.
 	memoryBarrier(frame.commandBuffer, previousFrameReadsBeforeCompute);
+	if (drawSplats)
 	{
 		auto const scope = profiler.scope(featureFrame, "Splats (compute)");
 		splats.recordCompute(featureFrame);
@@ -107,6 +109,7 @@ void Renderer::draw(Frame const& frame, Camera const& camera)
 	}
 
 	// Blended, after every opaque draw: depth test, no depth write.
+	if (drawSplats)
 	{
 		auto const scope = profiler.scope(featureFrame, "Splats");
 		splats.recordBlended(featureFrame);
@@ -185,6 +188,10 @@ void Renderer::buildUi()
 	ImGui::SetNextWindowPos({ 10.0f, 80.0f }, ImGuiCond_FirstUseEver);
 	ImGui::Begin("Renderer", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
 
+	ImGui::Checkbox("Draw map", &drawMap);
+	ImGui::SameLine();
+	ImGui::Checkbox("Draw splats", &drawSplats);
+
 	if (ImGui::CollapsingHeader("Timings", ImGuiTreeNodeFlags_DefaultOpen))
 	{
 		buildTimingsTable();
@@ -192,7 +199,6 @@ void Renderer::buildUi()
 
 	if (ImGui::CollapsingHeader("Map", ImGuiTreeNodeFlags_DefaultOpen))
 	{
-		ImGui::Checkbox("Draw map", &drawMap);
 		map.buildUi();
 	}
 

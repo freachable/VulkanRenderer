@@ -20,6 +20,10 @@ namespace splat
 
 	SyntheticCloud generateSyntheticCloud(uint32_t randomVisibleCount = 10000);
 
+	// Only the randomized visible splats of the synthetic cloud: a cone along +Y, 3 to 80 m from the
+	// origin, with random sizes, rotations, opacities and SH colors. Also the app's default cloud.
+	std::vector<Gaussian> generateRandomSplats(uint32_t count = 10000);
+
 	// Runs standalone GPU verification of SplatComputePipeline (upload -> project.slang -> vk_radix_sort -> CPU readback).
 	// Throws std::runtime_error on any assertion failure.
 	void runComputeSelfTest(VulkanContext const& context);

@@ -13,18 +13,24 @@
 
 #include <filesystem>
 #include <optional>
+#include <vector>
 
 // Set from the command line, see main.cpp.
 struct ApplicationConfig
 {
 	std::filesystem::path mapDirectory;
 	MapRendererConfig     mapConfig;
-	bool                  drawMap = true;  // Off: the camera frames the splats instead of the map.
+	bool                  drawMap = true;  // Off: not drawn at first, and the camera frames the splats instead of the map.
 
 	// Default: AssetPaths::defaultGaussianPath() if it exists, else no splats.
 	std::optional<std::filesystem::path> splatPath;
 	splat::PlyLoadOptions                splatLoad;
 	bool                                 loadSplats = true;  // Off for the GPU self-tests.
+
+	// Trees or bushes (Z-up .ply, standing at the origin) scattered over the map's foliage areas,
+	// added to the splats. Empty: no foliage.
+	std::vector<std::filesystem::path> foliageTemplates;
+	float                              foliageDensity = 1.0f;
 };
 
 class Application

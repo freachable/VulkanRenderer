@@ -60,12 +60,10 @@ namespace
 
 namespace splat
 {
-	SyntheticCloud generateSyntheticCloud(uint32_t randomVisibleCount)
+	std::vector<Gaussian> generateRandomSplats(uint32_t count)
 	{
-		constexpr uint32_t kCulledPerCategory = 100;
-
-		SyntheticCloud cloud;
-		cloud.gaussians.reserve(randomVisibleCount + 2 + 4 * kCulledPerCategory);
+		std::vector<Gaussian> gaussians;
+		gaussians.reserve(count);
 
 		std::mt19937 rng(42);
 		std::uniform_real_distribution<float> distDepth(3.0f, 80.0f);
@@ -74,6 +72,35 @@ namespace splat
 		std::uniform_real_distribution<float> distQuat(-1.0f, 1.0f);
 		std::uniform_real_distribution<float> distOpacity(0.2f, 0.7f); // Keep 0.777f strictly unique for the tagged anisotropic splat
 		std::uniform_real_distribution<float> distSh(-0.5f, 0.5f);
+
+		for (uint32_t i = 0; i < count; ++i)
+		{
+			float const d = distDepth(rng);
+			glm::vec3 const pos(distSpread(rng) * d * 0.5f, d, 2.0f + distSpread(rng) * d * 0.4f);
+			glm::vec3 const scale(distScale(rng), distScale(rng), distScale(rng));
+
+			glm::vec4 q(distQuat(rng), distQuat(rng), distQuat(rng), distQuat(rng));
+			if (glm::dot(q, q) < 1e-6f)
+			{
+				q = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+			}
+
+			Gaussian g = makeBaseGaussian(pos, scale, q, distOpacity(rng), { distSh(rng), distSh(rng), distSh(rng) });
+			for (size_t k = 0; k < 45; ++k)
+			{
+				g.f_rest[k] = distSh(rng) * 0.2f;
+			}
+			gaussians.push_back(g);
+		}
+		return gaussians;
+	}
+
+	SyntheticCloud generateSyntheticCloud(uint32_t randomVisibleCount)
+	{
+		constexpr uint32_t kCulledPerCategory = 100;
+
+		SyntheticCloud cloud;
+		cloud.gaussians.reserve(randomVisibleCount + 2 + 4 * kCulledPerCategory);
 
 		// 1. Culled: zero & sub-threshold opacity right in front of the camera
 		for (uint32_t i = 0; i < kCulledPerCategory; ++i)
@@ -118,25 +145,8 @@ namespace splat
 		cloud.gaussians.push_back(makeBaseGaussian({ 0.0f, 15.0f, 2.0f }, { 0.25f, 0.25f, 0.25f }, { 0, 0, 0, 1 }, 0.85f, { 0.0f, 0.0f, 0.0f }));
 
 		// 7. Visible: randomized splats well inside the frustum
-		for (uint32_t i = 0; i < randomVisibleCount; ++i)
-		{
-			float const d = distDepth(rng);
-			glm::vec3 const pos(distSpread(rng) * d * 0.5f, d, 2.0f + distSpread(rng) * d * 0.4f);
-			glm::vec3 const scale(distScale(rng), distScale(rng), distScale(rng));
-
-			glm::vec4 q(distQuat(rng), distQuat(rng), distQuat(rng), distQuat(rng));
-			if (glm::dot(q, q) < 1e-6f)
-			{
-				q = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-			}
-
-			Gaussian g = makeBaseGaussian(pos, scale, q, distOpacity(rng), { distSh(rng), distSh(rng), distSh(rng) });
-			for (size_t k = 0; k < 45; ++k)
-			{
-				g.f_rest[k] = distSh(rng) * 0.2f;
-			}
-			cloud.gaussians.push_back(g);
-		}
+		std::vector<Gaussian> const random = generateRandomSplats(randomVisibleCount);
+		cloud.gaussians.insert(cloud.gaussians.end(), random.begin(), random.end());
 
 		cloud.expectedVisibleCount = randomVisibleCount + 2;
 		return cloud;
