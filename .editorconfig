@@ -1,0 +1,33 @@
+# Editor basics for every editor (VS, VS Code, CLion, vim...). See https://editorconfig.org
+# C++ layout (braces, alignment, line breaks) lives in .clang-format.
+# Line endings are left to .gitattributes, so Windows checkouts keep CRLF and Linux ones LF.
+
+root = true
+
+[*]
+charset = utf-8
+indent_style = tab
+indent_size = 4
+tab_width = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{cpp,hpp,h,c,inl,slang,glsl,hlsl}]
+max_line_length = 140
+
+[*.py]
+indent_style = space
+indent_size = 4
+
+[*.{json,yaml,yml,nix}]
+indent_style = space
+indent_size = 2
+
+[{CMakeLists.txt,*.cmake}]
+indent_style = space
+indent_size = 4
+
+[*.md]
+indent_style = space
+# Two trailing spaces are a line break in Markdown.
+trim_trailing_whitespace = false

@@ -1,0 +1,106 @@
+# C++ style for this project. Visual Studio, VS Code (C/C++ extension) and CLion pick this file up.
+# Needs clang-format 18 or newer (Visual Studio 2026 ships 22).
+---
+Language: Cpp
+Standard: Latest
+
+# Tabs for indentation, spaces for alignment, so aligned columns survive any tab width.
+UseTab: AlignWithSpaces
+IndentWidth: 4
+TabWidth: 4
+ContinuationIndentWidth: 4
+ColumnLimit: 140
+
+# Braces on their own line, always (Allman, lambdas included).
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterCaseLabel: true
+  AfterClass: true
+  AfterControlStatement: Always
+  AfterEnum: true
+  AfterFunction: true
+  AfterNamespace: true
+  AfterStruct: true
+  AfterUnion: true
+  AfterExternBlock: true
+  BeforeCatch: true
+  BeforeElse: true
+  BeforeLambdaBody: true
+  BeforeWhile: true
+  IndentBraces: false
+  SplitEmptyFunction: true
+  SplitEmptyRecord: false
+  SplitEmptyNamespace: false
+InsertBraces: true                # adds braces to unbraced if/else/for/while/do bodies
+AllowShortBlocksOnASingleLine: Never
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortEnumsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: InlineOnly   # one-line getters inside a class
+AllowShortLambdasOnASingleLine: All            # `[](auto x) { return x.ok; }`; longer ones get Allman braces
+KeepEmptyLines:
+  AtStartOfBlock: false
+  AtStartOfFile: false
+MaxEmptyLinesToKeep: 1
+
+# Indentation.
+AccessModifierOffset: -4          # public:/private: in line with the class keyword
+IndentCaseLabels: true
+IndentCaseBlocks: false
+NamespaceIndentation: All
+IndentPPDirectives: None
+LambdaBodyIndentation: OuterScope
+
+# East const and left-bound pointers: `Type const& name`, `void* data`.
+QualifierAlignment: Right
+PointerAlignment: Left
+ReferenceAlignment: Left
+
+# Line up consecutive declarations, assignments and trailing comments.
+AlignConsecutiveDeclarations:
+  Enabled: true
+  AcrossEmptyLines: false
+  AcrossComments: false
+AlignConsecutiveAssignments:
+  Enabled: true
+  AcrossEmptyLines: false
+  AcrossComments: true
+AlignConsecutiveShortCaseStatements:
+  Enabled: true
+AlignTrailingComments:
+  Kind: Always
+AlignAfterOpenBracket: Align
+AlignOperands: Align
+
+# Constructor initializers: one per line, comma first.
+BreakConstructorInitializers: BeforeComma
+PackConstructorInitializers: Never
+ConstructorInitializerIndentWidth: 4
+
+# Brace init lists. Short ones stay on one line with spaces inside: `T{ .a = 1 }`.
+# End the last field with a comma to get one field per line, aligned:
+#   vk::BufferCreateInfo info{
+#       .size  = size,
+#       .usage = usage,
+#   };
+Cpp11BracedListStyle: Block
+BreakAfterOpenBracketBracedList: true
+BreakBeforeCloseBracketBracedList: true
+BracedInitializerIndentWidth: 4
+BinPackLongBracedList: false
+SpaceBeforeCpp11BracedList: false
+
+PenaltyBreakBeforeMemberAccess: 1000   # wrap arguments rather than `obj\n.call()`
+BreakBeforeBinaryOperators: NonAssignment
+BreakTemplateDeclarations: Yes
+AlwaysBreakBeforeMultilineStrings: false
+SpaceAfterTemplateKeyword: false
+SpaceBeforeParens: ControlStatements
+SpacesInAngles: Never
+FixNamespaceComments: false
+
+# Includes: sorted within each blank-line-separated block; the blocks stay as written.
+IncludeBlocks: Preserve
+SortIncludes: CaseSensitive
+...
