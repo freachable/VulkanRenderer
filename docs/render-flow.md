@@ -89,7 +89,7 @@ after it, and call its panel from `Renderer::buildUi()`.
 
 A feature builds its pipelines from `FeatureSetup` (`Pipeline::graphics()` / `Pipeline::compute()`),
 binds `frame.frameSet` as set 0 and keeps its own descriptor set 1. `Application` loads the scene
-data (`loadMapScene()`) and hands it to the `Renderer`, which passes it to the features.
+data (`loadMapScene()`, `loadSplatScene()`) and hands it to the `Renderer`, which passes it to the features.
 
 ### UI
 
@@ -103,8 +103,8 @@ The UI uses Dear ImGui (vcpkg port `imgui`, GLFW and Vulkan backends).
 - `UiRenderer` takes the `UiContext` in its constructor, so it can't be created before the ImGui
   context. It wraps ImGui's Vulkan backend, which keeps its own pipeline, descriptor pool and font texture.
 
-ImGui stays out of the CPU libraries `Map` and `Assets`: only app-level classes, such as the
-features' render classes, use it.
+ImGui stays out of the CPU libraries (`Assets`, `Map`, `Splat`) and the Vulkan framework (`Graphics`):
+only the app and the features' render classes (`MapGpu`, `SplatGpu`, for their `buildUi()`) use it.
 
 ### Frame timings
 

@@ -8,7 +8,7 @@
 #include <array>
 #include <cstddef>
 
-// How the map's vertices are fed to its shaders, like graphics/gpu/VertexLayout for MeshData.
+// How the map's vertices are fed to its shaders.
 // One interleaved buffer at binding 0 each.
 
 // TerrainVertex: position, normal and uv at locations 0, 1 and 2 (assets/shaders/map/terrain.slang).

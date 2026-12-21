@@ -1,4 +1,3 @@
-// P2
 #include "splat/compute/SplatComputePipeline.hpp"
 
 #include "assets/AssetPaths.hpp"
@@ -199,11 +198,9 @@ void SplatComputePipeline::upload(VulkanContext const& context, std::span<Gaussi
 
 void SplatComputePipeline::recordCompute(FeatureFrame const& frame) const
 {
-	recordCompute(frame.commandBuffer, frame.frameSet, activeGaussianCount);
-}
+	vk::raii::CommandBuffer const& cmd = frame.commandBuffer;
+	uint32_t const numGaussians = activeGaussianCount;
 
-void SplatComputePipeline::recordCompute(vk::raii::CommandBuffer const& cmd, vk::DescriptorSet frameSet, uint32_t numGaussians) const
-{
 	// 1. Reset DrawIndirectCommand: vertexCount = 6, instanceCount = 0, firstVertex = 0, firstInstance = 0
 	DrawIndirectCommand const resetCmd{};
 	cmd.updateBuffer<DrawIndirectCommand>(*indirectBuffer.getHandle(), 0, resetCmd);
@@ -223,7 +220,7 @@ void SplatComputePipeline::recordCompute(vk::raii::CommandBuffer const& cmd, vk:
 
 	// 2. Projection, culling, SH0-3 evaluation, and atomic compaction
 	projectPipeline.bind(cmd);
-	std::array<vk::DescriptorSet, 2> sets = { frameSet, *set1Descriptor };
+	std::array<vk::DescriptorSet, 2> sets = { frame.frameSet, *set1Descriptor };
 	projectPipeline.bindDescriptorSets(cmd, sets, 0);
 
 	SplatComputePushConstants const pc{ .numGaussians = numGaussians };

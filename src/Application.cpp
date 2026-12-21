@@ -1,6 +1,4 @@
 #include "Application.hpp"
-#include "assets/AssetPaths.hpp"
-#include "splat/compute/SplatComputeSelfTest.hpp"
 #include "ui/StatsPanel.hpp"
 
 #include <algorithm>
@@ -10,7 +8,6 @@
 #include <cstdint>
 #include <iostream>
 #include <optional>
-#include <string>
 
 namespace
 {
@@ -68,7 +65,7 @@ namespace
 	}
 
 	// From above and to the side, far enough that the whole cloud fits in the field of view.
-	void placeCameraOverSplats(Camera& camera, splat::SplatBounds const& bounds)
+	void placeCameraOverSplats(Camera& camera, SplatBounds const& bounds)
 	{
 		glm::vec3 const center   = 0.5f * (bounds.min + bounds.max);
 		float const     radius   = std::max(0.1f, 0.5f * glm::length(bounds.max - bounds.min));
@@ -79,68 +76,22 @@ namespace
 		camera.setClipRange(0.01f * distance, 4.0f * distance);
 	}
 
-	// Moves the cloud so that it stands on the terrain at the map's center: the middle of its bounds
-	// over (0, 0), the bottom of its bounds on the ground there.
-	void placeOnMap(splat::LoadedSplatCloud& cloud, MapScene const& map)
+	// The --splat file, else the default file if there is one, else the synthetic cloud at a third of the
+	// map's size; standing on the terrain at the map's center.
+	SplatScene loadSplats(ApplicationConfig const& config, MapScene const& map)
 	{
-		if (!cloud.bounds.valid)
+		SplatScene scene = loadSplatScene(
 		{
-			return;
-		}
+			.file          = config.splatPath,
+			.ply           = config.splatLoad,
+			.syntheticSize = std::max(map.data.size.x, map.data.size.y) / 3.0f
+		});
+		placeOnGround(scene, { 0.0f, 0.0f, sampleTerrainHeight(map.data, { 0.0f, 0.0f }) });
 
-		glm::vec2 const center = 0.5f * (glm::vec2(cloud.bounds.min) + glm::vec2(cloud.bounds.max));
-		float const     ground = sampleTerrainHeight(map.data, { 0.0f, 0.0f });
-		glm::vec3 const offset(-center, ground - cloud.bounds.min.z);
-
-		for (Gaussian& g : cloud.gaussians)
-		{
-			g.center += offset;
-		}
-		cloud.bounds.min += offset;
-		cloud.bounds.max += offset;
-	}
-
-	// The --splat file, else the default file if there is one, else the synthetic cloud of random splats
-	// (no file needed); placed on the map.
-	splat::LoadedSplatCloud loadSplats(ApplicationConfig const& config, MapScene const& map)
-	{
-		if (!config.loadSplats)
-		{
-			return {};
-		}
-
-		std::filesystem::path const path = config.splatPath.value_or(AssetPaths::defaultGaussianPath());
-
-		splat::LoadedSplatCloud cloud;
-		std::string source;
-		if (config.splatPath || std::filesystem::exists(path))
-		{
-			cloud  = splat::loadPly(path, config.splatLoad);
-			source = path.string();
-		}
-		else
-		{
-			cloud.gaussians = splat::generateRandomSplats();
-			source          = "the synthetic cloud (no .ply at " + path.string() + ")";
-
-			// Its 80 m would be a speck on a map of a kilometer: scale it to a third of the map's size.
-			splat::SplatBounds const bounds = splat::computeBounds(cloud.gaussians);
-			glm::vec3 const extent = bounds.max - bounds.min;
-			float const     scale  = std::max(map.data.size.x, map.data.size.y) / 3.0f
-			                       / std::max({ extent.x, extent.y, extent.z });
-			for (Gaussian& g : cloud.gaussians)
-			{
-				g.center *= scale;
-				g.scale  *= scale;
-			}
-			cloud.bounds = splat::computeBounds(cloud.gaussians);
-		}
-		placeOnMap(cloud, map);
-
-		glm::vec3 const size = cloud.bounds.max - cloud.bounds.min;
-		std::cout << "[Splat] " << cloud.gaussians.size() << " gaussians from " << source
+		glm::vec3 const size = scene.bounds.max - scene.bounds.min;
+		std::cout << "[Splat] " << scene.gaussians.size() << " gaussians from " << scene.source
 		          << ", " << size.x << " x " << size.y << " x " << size.z << " m, placed at the map's center\n";
-		return cloud;
+		return scene;
 	}
 }
 

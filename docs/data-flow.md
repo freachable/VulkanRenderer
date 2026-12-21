@@ -1,7 +1,7 @@
-# Data flow (proposal)
+# Data flow
 
-> Sketch by P1: what data enters the project, who turns it into what, and what is handed to the next
-> person, up to the final frame. Names marked *(planned)* do not exist yet and are proposals.
+> What data enters the project, who turns it into what (P1 to P4: the owner of each step), and what is
+> handed to the next person, up to the final frame. Names marked *(planned)* do not exist yet.
 > Splat types are in `src/splat/SplatTypes.hpp` (mirrored in `assets/shaders/splat/splat_types.slang`).
 > The per-frame GPU order is in [render-flow.md](render-flow.md); the map files are specified in
 > [map-data-format.md](map-data-format.md).
@@ -52,7 +52,7 @@ flowchart TD
 
         FOL["P3: foliage placement"]
         FP[/"foliage positions in world space"/]
-        LSP["P3: splat::loadPly() (splat/io/PlyLoader.hpp)<br/>activations, up axis -> Z-up, scale"]
+        LSP["P3: loadSplatScene() (splat/SplatScene.hpp)<br/>loadPly(): activations, up axis -> Z-up, scale;<br/>placeOnGround()"]
         G3[/"Gaussian[] (256 B each, std430)<br/>center vec3 (world Z-up), rotation vec4 (unit quaternion),<br/>scale vec3 (exp), opacity (sigmoid), f_dc vec3 (SH0), f_rest float[45] (SH1-3)"/]
         UPL["P2: SplatComputePipeline (upload)"]
     end
@@ -129,13 +129,12 @@ flowchart TD
 | `albedo.png` | File | 8-bit RGB PNG, sRGB, 2048 x 2048, row 0 = north | P1 export | P4 `Texture` |
 | `buildings.json` | File | JSON: `footprint` [[x, y], ...] m, `triangles` [i, ...], `height` m, `color` sRGB | P1 export | P1 `loadMapData()` |
 | `foliage.json` | File | JSON: `type`, `polygon` [[x, y], ...] m | P1 export | P1 `loadMapData()`, then P3 |
-| `.ply` | File | Binary PLY, standard 3DGS attributes (log scale, logit opacity, SH) | 3DGS training | P3 `splat::loadPly()` |
+| `.ply` | File | Binary PLY, standard 3DGS attributes (log scale, logit opacity, SH) | 3DGS training | P3 `loadPly()` |
 | `MapData` | C++ struct | `size`, `HeightField` (float m, row-major), `BuildingData[]`, `FoliageArea[]`, `albedoPath` | P1 `loadMapData()` | P1, P3, P4 |
 | `TerrainMeshData` | C++ struct | `TerrainVertex{position, normal, uv}`, u32 indices, chunks with AABB | P1 `buildTerrainMesh()` | P1 |
 | `BuildingMeshData` | C++ struct | `BuildingVertex{footprint, baseHeight, roofHeight, color, wallMask}` triangle list, one `BuildingDraw` per building | P1 `buildBuildingMesh()` | P1 (geometry shader, CPU extrusion) |
-| `MapMeshData` | C++ struct | `MapMeshVertex{position, normal, color, uv}`, u32 indices | P1 `extrudeBuildings()` | P1 `toMeshData()`, `writeMapObj()` |
-| `MeshData` | C++ struct (P4) | `Vertex{pos, color, texCoord}`, u32 indices | P1 `toMeshData()`, on demand | P4 `Mesh` (not used for the map now) |
-| `Gaussian[]` | C++ / SSBO | 256 B: `center`, `rotation`, `scale`, `opacity`, `f_dc` (SH0), `f_rest[45]` (SH1-3) | P3 `splat::loadPly()` | P2 |
+| `MapMeshData` | C++ struct | `MapMeshVertex{position, normal, color, uv}`, u32 indices | P1 `extrudeBuildings()`, `terrainToMapMesh()` | P1 `writeMapObj()` |
+| `Gaussian[]` | C++ / SSBO | 256 B: `center`, `rotation`, `scale`, `opacity`, `f_dc` (SH0), `f_rest[45]` (SH1-3) | P3 `loadPly()` | P2 |
 | `FrameUniforms` | UBO, set 0 | `view`, `proj`, `viewProj`, `cameraPos`, `viewport`, `sunDirection` (`common/frame.slang`) | P4 `Renderer` + `Camera` | P1, P2, P3 |
 | `ProjectedSplat2D[]` | SSBO | 4 x vec4, 64 B: `ndcCenterDepth`, `axes`, `conicOpacity`, `color` | P2 `project.slang` | P3 |
 | `DrawIndirectCommand` | Buffer | `VkDrawIndirectCommand`: 6 vertices, visible splats as instances | P2 `project.slang` | P3 (indirect draw) |
@@ -172,8 +171,8 @@ P3 (`foliage.json` to place foliage splats), P4 (`map.size` for the camera range
 Teammates call one function, `loadMapScene()` in `src/map/MapScene.hpp`. It loads the map, builds the
 terrain and building meshes and returns `MapScene { data, terrain, buildings }`. `Application` calls it
 once at start (the map is the first command-line argument), keeps the `MapScene` for scene queries and
-passes it to the `Renderer`, whose `MapRenderer` uploads what it draws. The CPU-extruded meshes and
-`MeshData` are built only on demand.
+passes it to the `Renderer`, whose `MapRenderer` uploads what it draws. The CPU-extruded meshes are built
+only on demand.
 
 | Function (`src/map/`) | Input | Output | Notes |
 |---|---|---|---|
@@ -184,15 +183,17 @@ passes it to the `Renderer`, whose `MapRenderer` uploads what it draws. The CPU-
 | `buildTerrainLod()` (`mesh/TerrainLod.hpp`) | `TerrainMeshData` | `TerrainLod`: index ranges per chunk for 4 levels, skirt vertices | Used by `MapRenderer`; level chosen per chunk by distance (p1_014) |
 | `buildBuildingMesh()` (`mesh/BuildingMeshData.hpp`) | `MapData` | `BuildingMeshData`: footprint triangles + heights + wall mask, one draw per building | Input of the geometry shader |
 | `extrudeBuildings()` (`mesh/BuildingExtrusion.hpp`) | `BuildingMeshData` | `MapMeshData`: roofs + walls as triangles | CPU path, same rules as the geometry shader |
-| `terrainToMapMesh()`, `toMeshData()` (`mesh/MeshConversion.hpp`) | `MapMeshData` | P4's `MeshData` (`Vertex{pos, color, texCoord}`, uint32 indices) | On demand, for P4's `Mesh` |
+| `terrainToMapMesh()` (`mesh/MeshConversion.hpp`) | `TerrainMeshData` | `MapMeshData`, white, same index order | On demand, for the OBJ export |
 | `writeMapObj()` (`export/ObjExport.hpp`) | `MapMeshData` | `.obj` + `.mtl` + albedo | Debug view in Blender / 3dviewer.net |
 
 ## Stage 4: splats on the CPU (P3, then P2)
 
 | Function | Owner | Input | Output |
 |---|---|---|---|
-| `splat::loadPly()` (`splat/io/PlyLoader.hpp`, `Splat` library) | P3 | `.ply`, up axis (`-y`, `y`, `z`), scale | `LoadedSplatCloud`: `std::vector<Gaussian>` (world, Z-up; opacity after sigmoid, scale after exp, unit quaternion, SH rotated with the up axis) and bounds |
-| Transform into the map *(planned)* | P3 | Splat positions + landmark placement (`landmarks.json`?) / foliage areas | Gaussians in world space |
+| `loadSplatScene()` (`splat/SplatScene.hpp`, `Splat` library) | P3 | `--splat` file, else `assets/gaussians/scene.ply`, else `generateRandomSplats()`; up axis, scale | `SplatScene`: `std::vector<Gaussian>`, bounds, source |
+| `loadPly()` (`splat/io/PlyLoader.hpp`) | P3 | `.ply`, up axis (`-y`, `y`, `z`), scale | `std::vector<Gaussian>` (world, Z-up; opacity after sigmoid, scale after exp, unit quaternion, SH rotated with the up axis) |
+| `placeOnGround()` (`splat/SplatScene.hpp`) | P3 | `SplatScene`, a ground point (`Application`: the terrain at the map's center) | Gaussians in world space |
+| Placement per landmark *(planned)* | P3 | Landmark placement (`landmarks.json`?) / foliage areas | Gaussians in world space |
 | Upload | P2 | `Gaussian[]` (`RendererScene::splats`) | `SplatComputePipeline::inputGaussians` (SSBO, set 1 binding 0); `Application` frees the CPU copy afterwards |
 
 ## Stage 5: GPU resources (P4 framework)
@@ -200,7 +201,6 @@ passes it to the `Renderer`, whose `MapRenderer` uploads what it draws. The CPU-
 | Class | Input | Output |
 |---|---|---|
 | `MapRenderer` (P1, uses P4's `Buffer`, `Texture`) | `MapScene` | Terrain vertex + LOD index buffers, building vertex buffer, albedo texture |
-| `Mesh` | `MeshData` | Vertex + index buffer |
 | `Camera`, `Renderer` | Window input | `FrameUniforms`: view, proj, viewProj, cameraPos, viewport, sunDirection (set 0) |
 
 ## Stage 6: every frame
@@ -219,4 +219,4 @@ passes it to the `Renderer`, whose `MapRenderer` uploads what it draws. The CPU-
 
 1. Where the splat `.ply` files come from (own training or public scenes) and who converts them (P3?).
 2. Landmark placement: a `landmarks.json` in the map folder (see map-data-format.md, open question 1)?
-3. Splat orientation: done for whole scenes with `--up` (`splat::UpAxis`); a whole scene is placed on the terrain at the map's center (`Application`). Placing several scenes at chosen spots (`landmarks.json`?) is still open.
+3. Splat orientation: done for whole scenes with `--up` (`PlyUpAxis`); a whole scene is placed on the terrain at the map's center (`placeOnGround()`, called by `Application`). Placing several scenes at chosen spots (`landmarks.json`?) is still open.

@@ -120,7 +120,7 @@ void VulkanContext::createSurface(VulkanContextConfig const& config)
 {
 	if (!config.createSurface)
 	{
-		throw std::runtime_error("VulkanContextConfig::createSurface is not set!");
+		return;  // Headless.
 	}
 
 	VkSurfaceKHR rawSurface = config.createSurface(*instance);
@@ -262,13 +262,14 @@ void VulkanContext::createLogicalDevice()
 	// find the index of the first queue family that supports graphics
 	std::vector<vk::QueueFamilyProperties> queueFamilyProperties = physicalDevice.getQueueFamilyProperties();
 
-	// get the first index into queueFamilyProperties which supports both graphics and present
+	// get the first index into queueFamilyProperties which supports graphics, and present when there is a surface
 	uint32_t queueIndex = ~0;
 	for (uint32_t qfpIndex = 0; qfpIndex < queueFamilyProperties.size(); qfpIndex++)
 	{
-		if ((queueFamilyProperties[qfpIndex].queueFlags & vk::QueueFlagBits::eGraphics) && physicalDevice.getSurfaceSupportKHR(qfpIndex, *surface))
+		bool const graphics = !!(queueFamilyProperties[qfpIndex].queueFlags & vk::QueueFlagBits::eGraphics);
+		bool const present  = *surface == nullptr || physicalDevice.getSurfaceSupportKHR(qfpIndex, *surface);
+		if (graphics && present)
 		{
-			// found a queue family that supports both graphics and present
 			queueIndex = qfpIndex;
 			break;
 		}
@@ -276,7 +277,9 @@ void VulkanContext::createLogicalDevice()
 
 	if (queueIndex == ~0)
 	{
-		throw std::runtime_error("Could not find a queue for graphics and present -> terminating");
+		throw std::runtime_error(*surface == nullptr
+			? "Could not find a queue for graphics -> terminating"
+			: "Could not find a queue for graphics and present -> terminating");
 	}
 
 	// query for Vulkan 1.3 features

@@ -2,7 +2,7 @@
 // temp directory, in different property layouts. Run: SplatCheck [file.ply]  (also loads that file and
 // prints its gaussian count and bounds). Exit code 0 when all checks pass.
 
-#include "splat/io/PlyLoader.hpp"
+#include "splat/SplatScene.hpp"
 
 #include <array>
 #include <cmath>
@@ -139,14 +139,14 @@ namespace
 			out.write(reinterpret_cast<char const*>(v.data()), static_cast<std::streamsize>(v.size() * sizeof(float)));
 		}
 
-		auto const cloudPosZ = splat::loadPly(guardA.path, { .sourceUp = splat::UpAxis::PosZ, .scale = 1.0f });
-		auto const cloudNegY = splat::loadPly(guardA.path, { .sourceUp = splat::UpAxis::NegY, .scale = 2.0f });
-		auto const cloudPosY = splat::loadPly(guardA.path, { .sourceUp = splat::UpAxis::PosY, .scale = 1.0f });
+		auto const cloudPosZ = loadPly(guardA.path, { .sourceUp = PlyUpAxis::PosZ, .scale = 1.0f });
+		auto const cloudNegY = loadPly(guardA.path, { .sourceUp = PlyUpAxis::NegY, .scale = 2.0f });
+		auto const cloudPosY = loadPly(guardA.path, { .sourceUp = PlyUpAxis::PosY, .scale = 1.0f });
 
-		require(cloudNegY.gaussians.size() == 1, "Expected 1 gaussian from File A");
-		Gaussian const& gZ    = cloudPosZ.gaussians[0];
-		Gaussian const& gNegY = cloudNegY.gaussians[0];
-		Gaussian const& gPosY = cloudPosY.gaussians[0];
+		require(cloudNegY.size() == 1, "Expected 1 gaussian from File A");
+		Gaussian const& gZ    = cloudPosZ[0];
+		Gaussian const& gNegY = cloudNegY[0];
+		Gaussian const& gPosY = cloudPosY[0];
 
 		require(glm::length(gNegY.center - glm::vec3(2.0f, 6.0f, 4.0f)) < 1e-5f, "NegY center/scale mismatch");
 		require(glm::length(gNegY.scale - glm::vec3(2.0f, 4.0f, 1.0f)) < 1e-5f, "NegY exp scale mismatch");
@@ -193,10 +193,10 @@ namespace
 			std::array<float, 14> v = { 0.77f, 0.0f, 0.0f, 0.0f, -1.0f, -1.0f, -1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.1f, 0.2f, 0.3f };
 			out.write(reinterpret_cast<char const*>(v.data()), sizeof(v));
 		}
-		auto const cloudB = splat::loadPly(guardB.path, { .sourceUp = splat::UpAxis::PosZ, .scale = 1.0f });
-		require(cloudB.gaussians.size() == 1, "Expected 1 gaussian from File B");
-		require(std::abs(cloudB.gaussians[0].opacity - 0.77f) < 1e-5f, "opacity_linear mismatch");
-		for (float c : cloudB.gaussians[0].f_rest)
+		auto const cloudB = loadPly(guardB.path, { .sourceUp = PlyUpAxis::PosZ, .scale = 1.0f });
+		require(cloudB.size() == 1, "Expected 1 gaussian from File B");
+		require(std::abs(cloudB[0].opacity - 0.77f) < 1e-5f, "opacity_linear mismatch");
+		for (float c : cloudB[0].f_rest)
 		{
 			require(c == 0.0f, "Expected zeroed f_rest for degree-0 PLY");
 		}
@@ -206,14 +206,16 @@ namespace
 
 	void checkFile(std::filesystem::path const& path)
 	{
-		splat::LoadedSplatCloud const cloud = splat::loadPly(path);
-		require(!cloud.gaussians.empty(), path.string() + " has gaussians");
-		require(cloud.bounds.valid, path.string() + " has valid bounds");
+		std::vector<Gaussian> const gaussians = loadPly(path);
+		require(!gaussians.empty(), path.string() + " has gaussians");
 
-		glm::vec3 const& min = cloud.bounds.min;
-		glm::vec3 const& max = cloud.bounds.max;
+		SplatBounds const bounds = computeSplatBounds(gaussians);
+		require(bounds.valid, path.string() + " has valid bounds");
+
+		glm::vec3 const& min = bounds.min;
+		glm::vec3 const& max = bounds.max;
 		std::printf("file:      %zu gaussians, bounds (%.2f, %.2f, %.2f) - (%.2f, %.2f, %.2f)\n",
-		            cloud.gaussians.size(), min.x, min.y, min.z, max.x, max.y, max.z);
+		            gaussians.size(), min.x, min.y, min.z, max.x, max.y, max.z);
 	}
 }
 
