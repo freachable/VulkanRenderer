@@ -1,19 +1,22 @@
-#include "splat/compute/SplatComputeSelfTest.hpp"
+// Checks the splat projection and depth sort (SplatComputePipeline) on the GPU, headless: a synthetic
+// cloud with known culled and visible splats is projected and sorted, and the results are read back.
+// Exit code 0 when all checks pass.
+
+#include "GpuCheck.hpp"
 
 #include "graphics/renderer/FrameUniformSets.hpp"
-#include "graphics/renderer/FrameUniforms.hpp"
-#include "splat/compute/ComputeUtils.hpp"
+#include "splat/SyntheticSplats.hpp"
 #include "splat/compute/SplatComputePipeline.hpp"
 
 #include <cmath>
 #include <cstdint>
+#include <exception>
 #include <iostream>
-#include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-#include <glm/gtc/matrix_transform.hpp>
+using namespace gpucheck;
 
 namespace
 {
@@ -21,7 +24,7 @@ namespace
 	{
 		if (!condition)
 		{
-			throw std::runtime_error("[SplatComputeSelfTest] FAILED: " + message);
+			throw std::runtime_error("[SplatComputeCheck] FAILED: " + message);
 		}
 	}
 
@@ -30,70 +33,15 @@ namespace
 		return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::isfinite(v.w);
 	}
 
-	FrameUniforms makeTestUniforms(glm::vec3 eye, glm::vec3 target, float width = 1280.0f, float height = 720.0f)
-	{
-		glm::mat4 const view = glm::lookAt(eye, target, glm::vec3(0.0f, 0.0f, 1.0f));
-		glm::mat4 const proj = glm::perspective(glm::radians(45.0f), width / height, 0.1f, 100.0f);
-
-		return FrameUniforms
-		{
-			.view         = view,
-			.proj         = proj,
-			.viewProj     = proj * view,
-			.cameraPos    = glm::vec4(eye, 1.0f),
-			.viewport     = glm::vec4(width, height, proj[0][0] * width * 0.5f, proj[1][1] * height * 0.5f),
-			.sunDirection = glm::vec4(glm::normalize(glm::vec3(0.3f, 0.4f, 1.0f)), 0.0f)
-		};
-	}
-
-	Gaussian makeBaseGaussian(glm::vec3 center, glm::vec3 scale, glm::vec4 rotation, float opacity, glm::vec3 f_dc)
-	{
-		Gaussian g{};
-		g.center   = center;
-		g.rotation = glm::normalize(rotation);
-		g.scale    = scale;
-		g.opacity  = opacity;
-		g.f_dc     = f_dc;
-		return g;
-	}
-}
-
-namespace splat
-{
-	std::vector<Gaussian> generateRandomSplats(uint32_t count)
+	// A deterministic Z-up cloud for a camera at (0, 0, 2) looking toward +Y:
+	// - visible randomized splats (with SH bands 0..3)
+	// - an elongated anisotropic splat and an isotropic circular splat
+	// - culled splats (zero/low opacity, behind camera, off-frustum, beyond far plane)
+	struct SyntheticCloud
 	{
 		std::vector<Gaussian> gaussians;
-		gaussians.reserve(count);
-
-		std::mt19937 rng(42);
-		std::uniform_real_distribution<float> distDepth(3.0f, 80.0f);
-		std::uniform_real_distribution<float> distSpread(-0.35f, 0.35f);
-		std::uniform_real_distribution<float> distScale(0.05f, 0.45f);
-		std::uniform_real_distribution<float> distQuat(-1.0f, 1.0f);
-		std::uniform_real_distribution<float> distOpacity(0.2f, 0.7f); // Keep 0.777f strictly unique for the tagged anisotropic splat
-		std::uniform_real_distribution<float> distSh(-0.5f, 0.5f);
-
-		for (uint32_t i = 0; i < count; ++i)
-		{
-			float const d = distDepth(rng);
-			glm::vec3 const pos(distSpread(rng) * d * 0.5f, d, 2.0f + distSpread(rng) * d * 0.4f);
-			glm::vec3 const scale(distScale(rng), distScale(rng), distScale(rng));
-
-			glm::vec4 q(distQuat(rng), distQuat(rng), distQuat(rng), distQuat(rng));
-			if (glm::dot(q, q) < 1e-6f)
-			{
-				q = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-			}
-
-			Gaussian g = makeBaseGaussian(pos, scale, q, distOpacity(rng), { distSh(rng), distSh(rng), distSh(rng) });
-			for (size_t k = 0; k < 45; ++k)
-			{
-				g.f_rest[k] = distSh(rng) * 0.2f;
-			}
-			gaussians.push_back(g);
-		}
-		return gaussians;
-	}
+		uint32_t              expectedVisibleCount = 0;
+	};
 
 	SyntheticCloud generateSyntheticCloud(uint32_t randomVisibleCount)
 	{
@@ -106,25 +54,25 @@ namespace splat
 		for (uint32_t i = 0; i < kCulledPerCategory; ++i)
 		{
 			float const alpha = (i % 2 == 0) ? 0.0f : (0.5f / 255.0f);
-			cloud.gaussians.push_back(makeBaseGaussian({ 0.0f, 10.0f, 2.0f }, { 0.2f, 0.2f, 0.2f }, { 0, 0, 0, 1 }, alpha, { 0, 0, 0 }));
+			cloud.gaussians.push_back(makeGaussian({ 0.0f, 10.0f, 2.0f }, { 0.2f, 0.2f, 0.2f }, { 0, 0, 0, 1 }, alpha, { 0, 0, 0 }));
 		}
 
 		// 2. Culled: behind the camera (camera is at (0, 0, 2) looking toward +Y)
 		for (uint32_t i = 0; i < kCulledPerCategory; ++i)
 		{
-			cloud.gaussians.push_back(makeBaseGaussian({ 0.0f, -5.0f - 0.1f * static_cast<float>(i), 2.0f }, { 0.2f, 0.2f, 0.2f }, { 0, 0, 0, 1 }, 0.9f, { 0, 0, 0 }));
+			cloud.gaussians.push_back(makeGaussian({ 0.0f, -5.0f - 0.1f * static_cast<float>(i), 2.0f }, { 0.2f, 0.2f, 0.2f }, { 0, 0, 0, 1 }, 0.9f, { 0, 0, 0 }));
 		}
 
 		// 3. Culled: far outside horizontal screen frustum (|ndc.x| >> 1.3)
 		for (uint32_t i = 0; i < kCulledPerCategory; ++i)
 		{
-			cloud.gaussians.push_back(makeBaseGaussian({ 500.0f, 10.0f, 2.0f }, { 0.2f, 0.2f, 0.2f }, { 0, 0, 0, 1 }, 0.9f, { 0, 0, 0 }));
+			cloud.gaussians.push_back(makeGaussian({ 500.0f, 10.0f, 2.0f }, { 0.2f, 0.2f, 0.2f }, { 0, 0, 0, 1 }, 0.9f, { 0, 0, 0 }));
 		}
 
 		// 4. Culled: beyond far plane (far = 100.0)
 		for (uint32_t i = 0; i < kCulledPerCategory; ++i)
 		{
-			cloud.gaussians.push_back(makeBaseGaussian({ 0.0f, 150.0f + static_cast<float>(i), 2.0f }, { 0.2f, 0.2f, 0.2f }, { 0, 0, 0, 1 }, 0.9f, { 0, 0, 0 }));
+			cloud.gaussians.push_back(makeGaussian({ 0.0f, 150.0f + static_cast<float>(i), 2.0f }, { 0.2f, 0.2f, 0.2f }, { 0, 0, 0, 1 }, 0.9f, { 0, 0, 0 }));
 		}
 
 		// 5. Visible: elongated anisotropic splat with non-zero SH bands 1..3
@@ -133,7 +81,7 @@ namespace splat
 			// 30 deg rotation around Y (view axis) tilts the elongated X axis in screen space.
 			float const halfAngle = glm::radians(15.0f);
 			glm::vec4 const rot(0.0f, std::sin(halfAngle), 0.0f, std::cos(halfAngle));
-			Gaussian g = makeBaseGaussian({ 0.0f, 12.0f, 2.0f }, { 2.5f, 0.08f, 0.08f }, rot, 0.777f, { 0.1f, 0.2f, 0.3f });
+			Gaussian g = makeGaussian({ 0.0f, 12.0f, 2.0f }, { 2.5f, 0.08f, 0.08f }, rot, 0.777f, { 0.1f, 0.2f, 0.3f });
 			for (size_t k = 0; k < 45; ++k)
 			{
 				g.f_rest[k] = (k % 3 == 0) ? 0.35f : -0.15f;
@@ -142,7 +90,7 @@ namespace splat
 		}
 
 		// 6. Visible: strictly circular isotropic splat (tests NaN-safe b == 0, a == c eigenvector branch)
-		cloud.gaussians.push_back(makeBaseGaussian({ 0.0f, 15.0f, 2.0f }, { 0.25f, 0.25f, 0.25f }, { 0, 0, 0, 1 }, 0.85f, { 0.0f, 0.0f, 0.0f }));
+		cloud.gaussians.push_back(makeGaussian({ 0.0f, 15.0f, 2.0f }, { 0.25f, 0.25f, 0.25f }, { 0, 0, 0, 1 }, 0.85f, { 0.0f, 0.0f, 0.0f }));
 
 		// 7. Visible: randomized splats well inside the frustum
 		std::vector<Gaussian> const random = generateRandomSplats(randomVisibleCount);
@@ -152,19 +100,13 @@ namespace splat
 		return cloud;
 	}
 
-	void runComputeSelfTest(VulkanContext const& context)
+	void runChecks(VulkanContext const& context)
 	{
-		auto const props = context.getPhysicalDevice().getProperties2<
-			vk::PhysicalDeviceProperties2,
-			vk::PhysicalDeviceSubgroupProperties>();
-		auto const& devProps = props.get<vk::PhysicalDeviceProperties2>().properties;
-		auto const& subProps = props.get<vk::PhysicalDeviceSubgroupProperties>();
-		std::cout << "[SplatComputeSelfTest] GPU: " << devProps.deviceName.data()
-		          << " (subgroupSize=" << subProps.subgroupSize
-		          << ", maxSharedMem=" << devProps.limits.maxComputeSharedMemorySize << ")\n";
-		std::cout << "[SplatComputeSelfTest] Running standalone GPU compute verification...\n";
+		printDevice(context, "SplatComputeCheck");
+		std::cout << "[SplatComputeCheck] Running the GPU projection and sort checks...\n";
 
-		FrameUniformSets uniformSets(context, 1);
+		FrameUniformSets   uniformSets(context, 1);
+		vk::Extent2D const extent{ 1280, 720 };
 		SyntheticCloud const cloud = generateSyntheticCloud(10000);
 		uint32_t const capacity = static_cast<uint32_t>(cloud.gaussians.size());
 
@@ -175,12 +117,10 @@ namespace splat
 		// -------------------------------------------------------------------------
 		pipeline.upload(context, cloud.gaussians);
 
-		FrameUniforms const uniforms1 = makeTestUniforms({ 0.0f, 0.0f, 2.0f }, { 0.0f, 20.0f, 2.0f });
-		vk::DescriptorSet const frameSet = uniformSets.write(0, uniforms1);
-
-		context.immediateSubmit([&](vk::raii::CommandBuffer const& cmd)
+		FrameUniforms const uniforms1 = makeUniforms({ 0.0f, 0.0f, 2.0f }, { 0.0f, 20.0f, 2.0f });
+		submitFrame(context, uniformSets, uniforms1, extent, [&](FeatureFrame const& frame)
 		{
-			pipeline.recordCompute(cmd, frameSet, pipeline.getUploadedCount());
+			pipeline.recordCompute(frame);
 		});
 
 		auto const cmdReadback = readbackBuffer<DrawIndirectCommand>(context, pipeline.getIndirectBuffer(), 1);
@@ -253,15 +193,13 @@ namespace splat
 		// -------------------------------------------------------------------------
 		// Case 2: All-culled edge case (camera looks completely away -> instanceCount == 0)
 		// -------------------------------------------------------------------------
-		FrameUniforms const uniformsAway = makeTestUniforms({ 0.0f, 0.0f, 2.0f }, { 0.0f, -20.0f, 2.0f });
+		FrameUniforms const uniformsAway = makeUniforms({ 0.0f, 0.0f, 2.0f }, { 0.0f, -20.0f, 2.0f });
 		// Re-upload only positive-Y splats so looking toward -Y culls 100% of them
-		std::vector<Gaussian> frontOnly(64, makeBaseGaussian({ 0.0f, 15.0f, 2.0f }, { 0.2f, 0.2f, 0.2f }, { 0, 0, 0, 1 }, 0.9f, { 0, 0, 0 }));
+		std::vector<Gaussian> frontOnly(64, makeGaussian({ 0.0f, 15.0f, 2.0f }, { 0.2f, 0.2f, 0.2f }, { 0, 0, 0, 1 }, 0.9f, { 0, 0, 0 }));
 		pipeline.upload(context, frontOnly);
-		vk::DescriptorSet const frameSetAway = uniformSets.write(0, uniformsAway);
-
-		context.immediateSubmit([&](vk::raii::CommandBuffer const& cmd)
+		submitFrame(context, uniformSets, uniformsAway, extent, [&](FeatureFrame const& frame)
 		{
-			pipeline.recordCompute(cmd, frameSetAway, pipeline.getUploadedCount());
+			pipeline.recordCompute(frame);
 		});
 
 		auto const awayReadback = readbackBuffer<DrawIndirectCommand>(context, pipeline.getIndirectBuffer(), 1);
@@ -272,7 +210,7 @@ namespace splat
 		// -------------------------------------------------------------------------
 		// Case 3: SH Degree 1-3 view-dependence check (opposite viewing directions)
 		// -------------------------------------------------------------------------
-		Gaussian shSplat = makeBaseGaussian({ 0.0f, 10.0f, 2.0f }, { 0.3f, 0.3f, 0.3f }, { 0, 0, 0, 1 }, 0.95f, { 0.0f, 0.0f, 0.0f });
+		Gaussian shSplat = makeGaussian({ 0.0f, 10.0f, 2.0f }, { 0.3f, 0.3f, 0.3f }, { 0, 0, 0, 1 }, 0.95f, { 0.0f, 0.0f, 0.0f });
 		// Strong degree-1 Y coefficient (index 0: -SH_C1 * y * coeff) so +Y vs -Y views produce distinct RGB
 		shSplat.f_rest[0] =  0.8f; // R
 		shSplat.f_rest[1] = -0.6f; // G
@@ -281,18 +219,16 @@ namespace splat
 		pipeline.upload(context, singleSplat);
 
 		// View A: camera at (0, 0, 2) looking +Y toward (0, 10, 2) -> dir = (0, +1, 0)
-		vk::DescriptorSet const setA = uniformSets.write(0, makeTestUniforms({ 0.0f, 0.0f, 2.0f }, { 0.0f, 10.0f, 2.0f }));
-		context.immediateSubmit([&](vk::raii::CommandBuffer const& cmd)
+		submitFrame(context, uniformSets, makeUniforms({ 0.0f, 0.0f, 2.0f }, { 0.0f, 10.0f, 2.0f }), extent, [&](FeatureFrame const& frame)
 		{
-			pipeline.recordCompute(cmd, setA, 1);
+			pipeline.recordCompute(frame);
 		});
 		glm::vec3 const colorA = glm::vec3(readbackBuffer<ProjectedSplat2D>(context, pipeline.getProjectedBuffer(), 1)[0].color);
 
 		// View B: camera at (0, 20, 2) looking -Y toward (0, 10, 2) -> dir = (0, -1, 0)
-		vk::DescriptorSet const setB = uniformSets.write(0, makeTestUniforms({ 0.0f, 20.0f, 2.0f }, { 0.0f, 10.0f, 2.0f }));
-		context.immediateSubmit([&](vk::raii::CommandBuffer const& cmd)
+		submitFrame(context, uniformSets, makeUniforms({ 0.0f, 20.0f, 2.0f }, { 0.0f, 10.0f, 2.0f }), extent, [&](FeatureFrame const& frame)
 		{
-			pipeline.recordCompute(cmd, setB, 1);
+			pipeline.recordCompute(frame);
 		});
 		glm::vec3 const colorB = glm::vec3(readbackBuffer<ProjectedSplat2D>(context, pipeline.getProjectedBuffer(), 1)[0].color);
 
@@ -301,6 +237,21 @@ namespace splat
 		std::cout << "  [PASS] Case 3: SH view-dependence verified (colorA=(" << colorA.r << "," << colorA.g << "," << colorA.b
 		          << "), colorB=(" << colorB.r << "," << colorB.g << "," << colorB.b << ")).\n";
 
-		std::cout << "[SplatComputeSelfTest] ALL CHECKS PASSED!\n";
+		std::cout << "[SplatComputeCheck] all checks passed\n";
 	}
+}
+
+int main()
+{
+	try
+	{
+		VulkanContext const context = createHeadlessContext();
+		runChecks(context);
+	}
+	catch (std::exception const& e)
+	{
+		std::cout << "FAIL: " << e.what() << "\n";
+		return 1;
+	}
+	return 0;
 }

@@ -8,7 +8,7 @@
 #include "map/render/MapRenderer.hpp"
 #include "platform/Window.hpp"
 #include "scene/Camera.hpp"
-#include "splat/io/PlyLoader.hpp"
+#include "splat/SplatScene.hpp"
 #include "ui/UiContext.hpp"
 
 #include <filesystem>
@@ -22,10 +22,9 @@ struct ApplicationConfig
 	MapRendererConfig     mapConfig;
 	bool                  drawMap = true;  // Off: not drawn at first, and the camera frames the splats instead of the map.
 
-	// Default: AssetPaths::defaultGaussianPath() if it exists, else no splats.
+	// Default: AssetPaths::defaultGaussianPath() if it exists, else the synthetic cloud.
 	std::optional<std::filesystem::path> splatPath;
-	splat::PlyLoadOptions                splatLoad;
-	bool                                 loadSplats = true;  // Off for the GPU self-tests.
+	PlyLoadOptions                       splatLoad;
 };
 
 class Application
@@ -48,9 +47,6 @@ public:
 
 	void run();
 
-	// For the GPU self-tests in main.cpp, which run instead of run().
-	VulkanContext const& getVulkanContext() const { return vulkanContext; }
-
 private:
 	void drawFrame();
 
@@ -59,7 +55,7 @@ private:
 	// for scene queries (heights, foliage areas); the renderer uploads what it draws. The gaussians are
 	// released after the upload, their bounds are kept.
 	MapScene                map;
-	splat::LoadedSplatCloud splats;
+	SplatScene              splats;
 
 	Window        window;
 	UiContext     ui;

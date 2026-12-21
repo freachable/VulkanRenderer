@@ -18,7 +18,8 @@ struct VulkanContextConfig
 	std::span<char const* const> requiredInstanceExtensions;
 	std::span<char const* const> requiredDeviceExtensions;
 
-	// This class should not depend on GLFW or other platform-specific code
+	// This class should not depend on GLFW or other platform-specific code.
+	// Not set: headless, no surface (offscreen work such as the GPU checks in tests/).
 	std::function<VkSurfaceKHR(VkInstance)> createSurface;
 };
 
@@ -37,12 +38,12 @@ public:
 	// RAII pointers
 	vk::raii::Context const&  getContext() const { return context; }
 	vk::raii::Instance const& getInstance() const { return instance; }
-	vk::raii::SurfaceKHR const& getSurface() const { return surface; }
+	vk::raii::SurfaceKHR const& getSurface() const { return surface; }  // Null when headless.
 	vk::raii::PhysicalDevice const& getPhysicalDevice() const { return physicalDevice; }
 	vk::raii::Device const& getDevice() const { return device; }
 	vk::raii::Queue const& getGraphicsQueue() const { return graphicsQueue; }
 
-	// Queue family of the graphics queue; it also supports presenting to the surface.
+	// Queue family of the graphics queue; it also supports presenting to the surface, if there is one.
 	uint32_t getGraphicsQueueFamilyIndex() const { return graphicsQueueFamilyIndex; }
 	std::span<char const* const> getDeviceExtensions() const { return deviceExtensions; }
 	bool isValidationEnabled() const { return validationEnabled; }

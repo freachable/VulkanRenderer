@@ -11,15 +11,3 @@ MapMeshData terrainToMapMesh(TerrainMeshData const& terrain)
 	mesh.indices = terrain.indices;
 	return mesh;
 }
-
-MeshData toMeshData(MapMeshData const& mesh)
-{
-	MeshData data;
-	data.vertices.reserve(mesh.vertices.size());
-	for (MapMeshVertex const& v : mesh.vertices)
-	{
-		data.vertices.push_back({ .pos = v.position, .color = v.color, .texCoord = v.uv });
-	}
-	data.indices = mesh.indices;
-	return data;
-}

@@ -8,11 +8,6 @@ std::filesystem::path AssetPaths::getTexture(std::string_view name)
 	return resolve(std::filesystem::path(VR_ASSET_DIR) / "textures" / name);
 }
 
-std::filesystem::path AssetPaths::getMesh(std::string_view name)
-{
-	return resolve(std::filesystem::path(VR_ASSET_DIR) / "meshes" / name);
-}
-
 std::filesystem::path AssetPaths::getMap(std::string_view name)
 {
 	return resolve(std::filesystem::path(VR_ASSET_DIR) / "maps" / name);

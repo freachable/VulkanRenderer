@@ -15,7 +15,6 @@ find_package(glfw3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
 find_package(imgui CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
-find_package(tinyobjloader CONFIG REQUIRED)
 find_package(Stb REQUIRED)
 find_package(Vulkan 1.4 REQUIRED)
 
@@ -114,16 +113,14 @@ target_compile_definitions(ProjectSettings INTERFACE
 )
 
 # ---------------------------------------------------------------------------
-# Asset loading on the CPU (paths, OBJ, images); no Vulkan
+# Asset loading on the CPU (paths, images); no Vulkan
 # ---------------------------------------------------------------------------
 add_library(Assets STATIC
   src/assets/AssetPaths.cpp
-  src/assets/ObjLoader.cpp
   src/assets/ImageLoader.cpp   # also compiles the stb_image implementation
 )
 target_link_libraries(Assets
   PUBLIC  ProjectSettings glm::glm
-  PRIVATE tinyobjloader::tinyobjloader
 )
 # Public: users of Assets may call stb_image directly (map/data/MapLoader loads 16-bit heightmaps).
 target_include_directories(Assets PUBLIC ${Stb_INCLUDE_DIR})
@@ -134,7 +131,7 @@ target_compile_definitions(Assets PRIVATE
 
 # ---------------------------------------------------------------------------
 # Map module on the CPU: loading, meshes, culling, OBJ export; no Vulkan.
-# map/render (the GPU part) is compiled into the application.
+# Its GPU part (map/render) is MapGpu below.
 # ---------------------------------------------------------------------------
 add_library(Map STATIC
   src/map/MapScene.cpp
@@ -154,50 +151,83 @@ target_link_libraries(Map
 )
 
 # ---------------------------------------------------------------------------
-# Splat module on the CPU: PLY loading; no Vulkan.
-# splat/compute and splat/render (the GPU part) are compiled into the application.
+# Splat module on the CPU: the scene (file, default file or synthetic cloud), PLY loading; no Vulkan.
+# Its GPU part (splat/compute, splat/render) is SplatGpu below.
 # ---------------------------------------------------------------------------
 add_library(Splat STATIC
+  src/splat/SplatScene.cpp
+  src/splat/SyntheticSplats.cpp
   src/splat/io/PlyLoader.cpp
 )
 target_link_libraries(Splat
-  PUBLIC  ProjectSettings glm::glm
+  PUBLIC  Assets
 )
 
 # ---------------------------------------------------------------------------
-# Application
+# Vulkan framework: context, swapchain and frames, GPU resources, pipelines, and what the features are
+# built and called with (graphics/renderer). Knows no feature.
 # ---------------------------------------------------------------------------
-add_executable(${PROJECT_NAME}
-  src/main.cpp
-  src/Application.cpp
-  src/Renderer.cpp        # owns the frame resources and the features below
-
-  src/platform/Window.cpp
-
-  src/scene/Camera.cpp
-
+add_library(Graphics STATIC
   src/graphics/vulkan/VulkanContext.cpp
   src/graphics/vulkan/Swapchain.cpp
   src/graphics/vulkan/RenderContext.cpp
   src/graphics/vulkan/Barriers.cpp
+  src/graphics/vulkan/ValidationLayers.cpp
 
   src/graphics/gpu/Buffer.cpp
   src/graphics/gpu/Image.cpp
   src/graphics/gpu/Texture.cpp
   src/graphics/gpu/DepthBuffer.cpp
-  src/graphics/gpu/Mesh.cpp
   src/graphics/gpu/Shader.cpp
   src/graphics/gpu/Pipeline.cpp
 
   src/graphics/renderer/FrameUniformSets.cpp
   src/graphics/renderer/FrameProfiler.cpp
+)
+target_link_libraries(Graphics
+  PUBLIC  Assets Vulkan::cppm
+)
+target_compile_definitions(Graphics
+  PUBLIC
+    # Treat VK_ERROR_OUT_OF_DATE_KHR as a success code. Public: it changes Vulkan-Hpp's inline functions,
+    # so every target that includes it must agree.
+    VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS
+    $<$<BOOL:${ENABLE_CPP20_MODULE}>:USE_CPP20_MODULES=1>
+  PRIVATE
+    "VR_VALIDATION_LAYER_DIR=\"${VALIDATION_LAYER_DIR}\""
+)
 
+# ---------------------------------------------------------------------------
+# The features' GPU parts, drawn by the Renderer. Their buildUi() uses ImGui.
+# ---------------------------------------------------------------------------
+add_library(MapGpu STATIC
   src/map/render/MapRenderer.cpp
+)
+target_link_libraries(MapGpu
+  PUBLIC  Map Graphics
+  PRIVATE imgui::imgui
+)
 
+add_library(SplatGpu STATIC
   src/splat/compute/SplatComputePipeline.cpp
-  src/splat/compute/SplatComputeSelfTest.cpp
   src/splat/render/SplatRenderer.cpp
-  src/splat/render/SplatRenderSelfTest.cpp
+)
+target_link_libraries(SplatGpu
+  PUBLIC  Splat Graphics
+  PRIVATE imgui::imgui vk_radix_sort
+)
+
+# ---------------------------------------------------------------------------
+# Application: window, camera, UI, and the Renderer that owns the features
+# ---------------------------------------------------------------------------
+add_executable(${PROJECT_NAME}
+  src/main.cpp
+  src/Application.cpp
+  src/Renderer.cpp        # owns the frame resources and the features (MapGpu, SplatGpu, ui/render)
+
+  src/platform/Window.cpp
+
+  src/scene/Camera.cpp
 
   src/ui/UiContext.cpp
   src/ui/StatsPanel.cpp
@@ -211,22 +241,11 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
-  ProjectSettings
-  Assets
-  Map
-  Splat
-  Vulkan::cppm
+  MapGpu
+  SplatGpu
+  Graphics
   glfw
-  glm::glm
   imgui::imgui   # with the GLFW and Vulkan backends (vcpkg features glfw-binding, vulkan-binding)
-  vk_radix_sort
-)
-
-target_compile_definitions(${PROJECT_NAME} PRIVATE
-  # Treat VK_ERROR_OUT_OF_DATE_KHR as a success code
-  VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS
-  "VR_VALIDATION_LAYER_DIR=\"${VALIDATION_LAYER_DIR}\""
-  $<$<BOOL:${ENABLE_CPP20_MODULE}>:USE_CPP20_MODULES=1>
 )
 
 # ---------------------------------------------------------------------------
@@ -278,18 +297,31 @@ add_custom_target(Shaders DEPENDS ${SHADER_OUTPUTS})
 add_dependencies(${PROJECT_NAME} Shaders)
 
 # ---------------------------------------------------------------------------
-# CPU checks of the map and splat modules, no window or GPU needed.
-# Run with `ctest --test-dir build/windows-debug`, bin/MapCheck [map directory] or bin/SplatCheck [file.ply].
-# The GPU parts of the splats are checked by VulkanRenderer --test-splat-compute / --test-splat-render.
+# Checks, in tests/. Run with `ctest --test-dir build/windows-debug` (`-LE gpu` skips the GPU ones).
+# CPU, no window or GPU: bin/MapCheck [map directory], bin/SplatCheck [file.ply].
+# GPU, headless (no window): bin/SplatComputeCheck, bin/SplatRenderCheck.
 # ---------------------------------------------------------------------------
 add_executable(MapCheck tests/MapCheck.cpp)
-set_target_properties(MapCheck PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${RUNTIME_DIR}")
 target_link_libraries(MapCheck PRIVATE Map)
 
 add_executable(SplatCheck tests/SplatCheck.cpp)
-set_target_properties(SplatCheck PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${RUNTIME_DIR}")
 target_link_libraries(SplatCheck PRIVATE Splat)
 
+add_executable(SplatComputeCheck tests/SplatComputeCheck.cpp)
+target_link_libraries(SplatComputeCheck PRIVATE SplatGpu)
+
+add_executable(SplatRenderCheck tests/SplatRenderCheck.cpp)
+target_link_libraries(SplatRenderCheck PRIVATE SplatGpu)
+
+set(CHECKS MapCheck SplatCheck SplatComputeCheck SplatRenderCheck)
+set(GPU_CHECKS SplatComputeCheck SplatRenderCheck)
+set_target_properties(${CHECKS} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${RUNTIME_DIR}")
+foreach(CHECK IN LISTS GPU_CHECKS)
+  add_dependencies(${CHECK} Shaders)
+endforeach()
+
 enable_testing()
-add_test(NAME MapCheck COMMAND MapCheck)
-add_test(NAME SplatCheck COMMAND SplatCheck)
+foreach(CHECK IN LISTS CHECKS)
+  add_test(NAME ${CHECK} COMMAND ${CHECK})
+endforeach()
+set_tests_properties(${GPU_CHECKS} PROPERTIES LABELS gpu)

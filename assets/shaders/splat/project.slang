@@ -25,9 +25,8 @@ static const float SH_C3_4 = -0.4570457994644658;
 static const float SH_C3_5 =  1.445305721320277;
 static const float SH_C3_6 = -0.5900435899266435;
 
-// Interleaved 15 x RGB layout: f_rest[coeff * 3 + channel].
-// If P3 stores raw .ply channel-planar layout (15 R, 15 G, 15 B), swap to:
-//   return float3(g.f_rest[idx], g.f_rest[15 + idx], g.f_rest[30 + idx]);
+// Interleaved 15 x RGB layout: f_rest[coeff * 3 + channel]. loadPly() interleaves the .ply's
+// channel-planar layout (15 R, 15 G, 15 B).
 float3 loadSHCoeff(Gaussian g, uint idx)
 {
     uint base = idx * 3;

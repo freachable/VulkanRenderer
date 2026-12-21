@@ -367,11 +367,6 @@ int main(int argc, char** argv)
 		checkMapMesh(buildings, "extruded building");
 		std::printf("extruded:  %zu building triangles\n", buildings.indices.size() / 3);
 
-		// Conversion to the renderer's MeshData keeps the chunk index order.
-		MeshData const terrainMeshData = toMeshData(terrain);
-		check(terrainMeshData.indices == terrain.indices, "toMeshData: terrain keeps the chunk index order");
-		check(terrainMeshData.vertices.size() == terrain.vertices.size(), "toMeshData: terrain has all vertices");
-
 		// The entry point gives the same meshes as the single steps.
 		MapScene const scene = loadMapScene(directory);
 		check(scene.terrain.indices == terrain.indices, "loadMapScene: same terrain as buildTerrainMesh");

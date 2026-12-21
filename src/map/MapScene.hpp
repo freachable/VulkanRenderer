@@ -10,8 +10,8 @@
 //         float ground = sampleTerrainHeight(map.data, area.polygon.front());
 //
 // The single steps (load, terrain, buildings) are in data/ and mesh/ if only one is needed. Plain indexed
-// meshes (CPU-extruded buildings, MeshData) are built on demand with mesh/BuildingExtrusion and
-// mesh/MeshConversion. World space is Z-up: x east, y north, z up, meters. See docs/data-flow.md.
+// meshes (CPU-extruded buildings, the terrain as MapMeshData) are built on demand with mesh/BuildingExtrusion
+// and mesh/MeshConversion. World space is Z-up: x east, y north, z up, meters. See docs/data-flow.md.
 
 #include "map/data/MapData.hpp"
 #include "map/data/MapSampling.hpp"

@@ -7,8 +7,8 @@
 #include <glm/glm.hpp>
 
 // Input 3D Gaussian (256 bytes, std430).
-// Populated on CPU by P3's .ply loader with pre-activated opacity/scale and unit quaternion rotation.
-// Uploaded to GPU by P2's SplatComputePipeline::upload() into Set 1, Binding 0.
+// Filled on the CPU by loadPly() or generateRandomSplats() with pre-activated opacity/scale and unit quaternion rotation.
+// Uploaded to the GPU by SplatComputePipeline::upload() into Set 1, Binding 0.
 struct Gaussian
 {
 	glm::vec3 center;     // 12 B  (world pos, Z-up)
@@ -23,7 +23,7 @@ struct Gaussian
 };
 
 // Output 2D projected Gaussian (64 bytes, std430).
-// Written by P2 project.slang, read by P3 billboard vertex/fragment shaders.
+// Written by project.slang, read by the billboard vertex/fragment shaders (render.slang).
 struct ProjectedSplat2D
 {
 	alignas(16) glm::vec4 ndcCenterDepth; // xy = NDC center [-1, 1], z = NDC depth [0, 1], w = positive view-space depth
@@ -42,7 +42,7 @@ struct DrawIndirectCommand
 	uint32_t firstInstance = 0;
 };
 
-// Push constants for P2 compute dispatches.
+// Push constants for the projection dispatch (project.slang).
 struct SplatComputePushConstants
 {
 	uint32_t numGaussians = 0;

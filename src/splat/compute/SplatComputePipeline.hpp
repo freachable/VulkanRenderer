@@ -13,6 +13,9 @@
 struct VrdxSorter_T;
 using VrdxSorter = VrdxSorter_T*;
 
+// The splats' part of the renderer's compute pass: projects each gaussian to a 2D splat (culling the
+// ones off screen or too faint) and sorts the visible ones back to front for the billboards.
+// Owned by SplatRenderer.
 class SplatComputePipeline
 {
 public:
@@ -24,16 +27,13 @@ public:
 	SplatComputePipeline(SplatComputePipeline&&) = delete;
 	SplatComputePipeline& operator=(SplatComputePipeline&&) = delete;
 
-	// Uploads CPU Gaussian array (from P3's .ply loader or synthetic test data) to Set 1 Binding 0.
+	// Uploads the gaussians (at most maxGaussians) to set 1, binding 0. Waits until the copy is done.
 	void upload(VulkanContext const& context, std::span<Gaussian const> gaussians);
 
-	// Records indirect-reset -> project.slang -> vk_radix_sort (back-to-front) using FeatureFrame.
+	// Records indirect-reset -> project.slang -> vk_radix_sort (back-to-front) for the uploaded gaussians.
 	void recordCompute(FeatureFrame const& frame) const;
 
-	// Low-level recording overload (used by recordCompute(FeatureFrame) and standalone tests).
-	void recordCompute(vk::raii::CommandBuffer const& cmd, vk::DescriptorSet frameSet, uint32_t numGaussians) const;
-
-	// Outputs consumed by P3's billboard graphics pass (recordBlended):
+	// Outputs read by SplatRenderer::recordBlended():
 	vk::Buffer getProjectedBuffer() const { return *projectedBuffer.getHandle(); }
 	vk::Buffer getSortedIndicesBuffer() const { return *sortValuesBuffer.getHandle(); }
 	vk::Buffer getIndirectBuffer() const { return *indirectBuffer.getHandle(); }

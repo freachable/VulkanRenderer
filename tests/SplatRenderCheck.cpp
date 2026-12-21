@@ -1,25 +1,26 @@
-#include "splat/render/SplatRenderSelfTest.hpp"
+// Checks the splat billboards (SplatRenderer) on the GPU, headless: two splats are projected, sorted and
+// drawn offscreen as Renderer::draw() would, and the pixels are read back to check blending, depth
+// occlusion and drawing no splats. Exit code 0 when all checks pass.
 
-#include "graphics/gpu/Buffer.hpp"
+#include "GpuCheck.hpp"
+
 #include "graphics/gpu/Image.hpp"
-#include "graphics/renderer/Feature.hpp"
 #include "graphics/renderer/FrameUniformSets.hpp"
-#include "graphics/renderer/FrameUniforms.hpp"
 #include "graphics/vulkan/Barriers.hpp"
 #include "splat/SplatTypes.hpp"
 #include "splat/render/SplatRenderer.hpp"
 
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-#include <glm/gtc/matrix_transform.hpp>
+using namespace gpucheck;
 
 namespace
 {
@@ -27,24 +28,8 @@ namespace
 	{
 		if (!condition)
 		{
-			throw std::runtime_error("[SplatRenderSelfTest] FAILED: " + message);
+			throw std::runtime_error("[SplatRenderCheck] FAILED: " + message);
 		}
-	}
-
-	FrameUniforms makeTestUniforms(glm::vec3 eye, glm::vec3 target, float width, float height)
-	{
-		glm::mat4 const view = glm::lookAt(eye, target, glm::vec3(0.0f, 0.0f, 1.0f));
-		glm::mat4 const proj = glm::perspective(glm::radians(45.0f), width / height, 0.1f, 100.0f);
-
-		return FrameUniforms
-		{
-			.view         = view,
-			.proj         = proj,
-			.viewProj     = proj * view,
-			.cameraPos    = glm::vec4(eye, 1.0f),
-			.viewport     = glm::vec4(width, height, proj[0][0] * width * 0.5f, proj[1][1] * height * 0.5f),
-			.sunDirection = glm::vec4(glm::normalize(glm::vec3(0.3f, 0.4f, 1.0f)), 0.0f)
-		};
 	}
 
 	std::vector<uint8_t> renderOffscreenAndReadback(
@@ -70,16 +55,6 @@ namespace
 			vk::ImageUsageFlagBits::eDepthStencilAttachment,
 			vk::ImageAspectFlagBits::eDepth);
 
-		vk::DescriptorSet const frameSet = uniformSets.write(0, uniforms);
-		FeatureFrame const featureFrame
-		{
-			.commandBuffer = nullptr, // filled inside immediateSubmit
-			.frameIndex    = 0,
-			.extent        = extent,
-			.frameSet      = frameSet,
-			.uniforms      = uniforms
-		};
-
 		vk::DeviceSize const pixelBytes = static_cast<vk::DeviceSize>(width) * height * 4;
 		vk::BufferCreateInfo stagingInfo
 		{
@@ -96,16 +71,9 @@ namespace
 		});
 		stagingBuf.bindMemory(*stagingMem, 0);
 
-		context.immediateSubmit([&](vk::raii::CommandBuffer const& cmd)
+		submitFrame(context, uniformSets, uniforms, extent, [&](FeatureFrame const& frame)
 		{
-			FeatureFrame const frame
-			{
-				.commandBuffer = cmd,
-				.frameIndex    = featureFrame.frameIndex,
-				.extent        = extent,
-				.frameSet      = frameSet,
-				.uniforms      = uniforms
-			};
+			vk::raii::CommandBuffer const& cmd = frame.commandBuffer;
 
 			renderer.recordCompute(frame);
 
@@ -201,13 +169,11 @@ namespace
 		stagingMem.unmapMemory();
 		return pixels;
 	}
-}
 
-namespace splat
-{
-	void runRenderSelfTest(VulkanContext const& context)
+	void runChecks(VulkanContext const& context)
 	{
-		std::cout << "[SplatRenderSelfTest] Running billboard render verification (the PLY loader is checked by SplatCheck)...\n";
+		printDevice(context, "SplatRenderCheck");
+		std::cout << "[SplatRenderCheck] Running the GPU billboard checks...\n";
 
 		// Case 1: End-to-end GPU offscreen billboard render & alpha blending
 		constexpr uint32_t kSize = 256;
@@ -239,7 +205,7 @@ namespace splat
 			.frameSetLayout = uniformSets.getLayout()
 		};
 		SplatRenderer renderer(context, setup, twoSplats);
-		FrameUniforms const uniforms = makeTestUniforms({ 0.0f, 0.0f, 2.0f }, { 0.0f, 10.0f, 2.0f }, static_cast<float>(kSize), static_cast<float>(kSize));
+		FrameUniforms const uniforms = makeUniforms({ 0.0f, 0.0f, 2.0f }, { 0.0f, 10.0f, 2.0f }, static_cast<float>(kSize), static_cast<float>(kSize));
 
 		std::vector<uint8_t> const pixels = renderOffscreenAndReadback(context, renderer, uniformSets, uniforms, kSize, kSize, 1.0f);
 
@@ -273,6 +239,21 @@ namespace splat
 		(void)renderOffscreenAndReadback(context, emptyRenderer, uniformSets, uniforms, kSize, kSize, 1.0f);
 
 		std::cout << "  [PASS] Case 2: Depth occlusion (DepthMode::TestOnly) & 0-splat safety verified.\n";
-		std::cout << "[SplatRenderSelfTest] ALL CHECKS PASSED!\n";
+		std::cout << "[SplatRenderCheck] all checks passed\n";
 	}
+}
+
+int main()
+{
+	try
+	{
+		VulkanContext const context = createHeadlessContext();
+		runChecks(context);
+	}
+	catch (std::exception const& e)
+	{
+		std::cout << "FAIL: " << e.what() << "\n";
+		return 1;
+	}
+	return 0;
 }
